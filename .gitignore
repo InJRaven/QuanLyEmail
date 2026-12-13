@@ -1,0 +1,8 @@
+# Runtime data and secrets (Telegram token, accounts)
+data/
+# Build/test output
+dist/
+.tmp/
+artifacts/
+node_modules/
+*.log

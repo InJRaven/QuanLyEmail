@@ -1,0 +1,41 @@
+{
+  "manifest_version": 3,
+  "name": "Gmail Center · Bộ kết nối profile",
+  "short_name": "Gmail Center",
+  "version": "2.6.0",
+  "description": "Đồng bộ Google AI và Family với Gmail Center trên máy, theo dõi thành viên và gỡ người có lịch do bạn đặt.",
+  "minimum_chrome_version": "120",
+  "icons": {
+    "16": "icons/icon16.png",
+    "32": "icons/icon32.png",
+    "48": "icons/icon48.png",
+    "128": "icons/icon128.png"
+  },
+  "permissions": ["storage", "scripting", "alarms", "background", "activeTab"],
+  "optional_permissions": ["webNavigation"],
+  "host_permissions": ["http://127.0.0.1/*"],
+  "optional_host_permissions": [
+    "https://one.google.com/*",
+    "https://myaccount.google.com/*",
+    "https://families.google.com/*",
+    "https://accounts.google.com/*",
+    "https://ogs.google.com/*",
+    "https://payments.google.com/*"
+  ],
+  "background": {
+    "service_worker": "background.js",
+    "type": "module"
+  },
+  "action": {
+    "default_title": "Gmail Center — Trang trung tâm & bộ kết nối",
+    "default_icon": {
+      "16": "icons/icon16.png",
+      "32": "icons/icon32.png"
+    },
+    "default_popup": "popup.html"
+  },
+  "options_page": "connector.html",
+  "content_security_policy": {
+    "extension_pages": "script-src 'self'; object-src 'none'; base-uri 'none'; connect-src http://127.0.0.1:47831; form-action 'none'; frame-src 'none'"
+  }
+}

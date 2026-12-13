@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="vi">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="color-scheme" content="dark"><title>Gmail Center</title><link rel="stylesheet" href="theme.css"><link rel="stylesheet" href="styles.css"><script type="module" src="popup.js"></script></head>
+<body class="popup-body">
+  <header class="popup-heading"><span class="brand-mark" data-icon="mail" aria-hidden="true"></span><div><h1><span class="brand-word">GMAIL</span> CENTER</h1><p id="popup-version">BỘ KẾT NỐI NỀN</p></div></header>
+  <p class="notice">Quản lý Google AI & Family tại một trung tâm trên máy. Có thể đóng tab kết nối; profile cần còn hoạt động để nhận lệnh mới.</p>
+  <button id="center" class="btn btn-primary" type="button" data-icon="dashboard">Mở trang trung tâm</button>
+  <button id="connector" class="btn btn-secondary" type="button" data-icon="link">Kết nối / trạng thái profile này</button>
+  <section class="menu-capture-panel" aria-labelledby="capture-heading">
+    <h2 id="capture-heading">Profile có nhiều email?</h2>
+    <p class="fine-print muted">Trước tiên, trên tab Google trong đúng profile, bấm biểu tượng Gmail Center trên thanh công cụ. 1. Cấp quyền đọc menu một lần. 2. Bấm “Bắt đầu chờ menu”, đóng popup rồi mở avatar tài khoản Google trên trang trong 30 giây. Giữ menu mở; mở lại Gmail Center để xem kết quả.</p>
+    <details class="capture-help"><summary>Quyền và phạm vi đọc</summary><p class="fine-print muted">Chỉ đọc khung menu ogs.google.com và xác định iframe bằng webNavigation trên tab bạn chọn; không theo dõi lịch sử điều hướng hoặc đọc hộp thư. Có thể dùng trang tìm kiếm Google, không cần mở Gmail.</p></details>
+    <p id="capture-target-state" class="fine-print muted" role="status">Đang kiểm tra tab đang chọn…</p>
+    <button id="capture-open-google" class="btn btn-secondary" type="button" data-icon="external" hidden>Mở trang Google để đọc menu</button>
+    <p id="capture-permission-state" class="fine-print muted" role="status">Đang kiểm tra quyền menu…</p>
+    <button id="capture-permission" class="btn btn-secondary" type="button" data-icon="shield">Cấp quyền đọc menu</button>
+    <button id="capture-menu" class="btn btn-secondary" type="button" data-icon="users" disabled>Bắt đầu chờ menu (30 giây)</button>
+    <button id="capture-cancel" class="btn btn-secondary" type="button" hidden>Hủy lượt chờ menu</button>
+    <p id="error" class="form-error" role="alert"></p>
+    <p id="capture-status" class="fine-print muted" role="status"></p>
+    <ul id="capture-accounts" class="capture-accounts"></ul>
+    <button id="capture-confirm" class="btn btn-primary" type="button" hidden>Dùng danh sách này cho đồng bộ</button>
+    <button id="capture-clear" class="btn btn-secondary" type="button" hidden>Bỏ danh sách menu đã lưu</button>
+    <p id="capture-seed-state" class="fine-print muted"></p>
+    <details id="capture-diagnostics" hidden><summary>Chẩn đoán nguồn đọc</summary><button id="capture-copy-diagnostics" class="btn btn-secondary btn-sm" type="button">Sao chép chẩn đoán</button><p id="capture-copy-status" class="fine-print muted" role="status"></p><pre id="capture-diagnostic-text" tabindex="0" aria-label="Chẩn đoán menu, có thể chọn và sao chép"></pre></details>
+  </section>
+  <p class="muted fine-print">Chỉ đọc email trong khung menu Google khi bạn yêu cầu. Không đọc hộp thư, cookie hoặc mật khẩu; không tự bấm chọn tài khoản.</p>
+</body>
+</html>

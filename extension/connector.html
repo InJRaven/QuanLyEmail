@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="vi">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="color-scheme" content="dark"><title>Gmail Center — Bộ kết nối profile</title><link rel="stylesheet" href="theme.css"><link rel="stylesheet" href="styles.css"><script type="module" src="connector.js"></script></head>
+<body class="connector-body">
+  <header class="topbar"><div class="brand"><span class="brand-mark" data-icon="mail" aria-hidden="true"></span><span><span class="brand-word">GMAIL</span> CENTER</span></div><button id="open-center" class="btn btn-primary btn-sm" type="button" data-icon="external">Mở trang trung tâm</button></header>
+  <main class="connector-layout">
+    <section class="connector-intro"><span class="brand-mark" data-icon="link" aria-hidden="true"></span><div><p class="eyebrow">BỘ KẾT NỐI CHO PROFILE NÀY</p><h1>Kết nối nền. <span class="text-red">Không cần giữ tab mở.</span></h1><p>Ghép một lần, điều khiển tại trung tâm. Service worker nhận lệnh khoảng mỗi 30 giây khi profile còn được trình duyệt chạy; đóng tab này không dừng kết nối nền.</p></div></section>
+    <div class="connector-grid">
+      <section class="glass-card glass-card-accent connector-card" aria-labelledby="connection-heading"><h2 id="connection-heading" class="heading-icon" data-icon="link">Thiết lập & trạng thái kết nối</h2><p id="status" class="notice connector-status" role="status">Đang tải cấu hình…</p><p id="failure" class="form-error" role="alert"></p><p id="version" class="muted fine-print connector-description"></p><p id="last-job" class="muted fine-print connector-description" role="status"></p>
+        <form id="pair-form"><div class="form-grid"><label class="field">Tên profile (nếu ghép thủ công)<input id="profile-name" class="admin-input" maxlength="100" placeholder="Ví dụ: Chrome — Công việc"></label><label class="field">Mã kết nối từ trang trung tâm<input id="pair-code" class="admin-input font-mono" required autocomplete="off" maxlength="24" placeholder="12 ký tự · hiệu lực 5 phút"></label></div><button class="btn btn-primary" type="submit" data-icon="link">Kết nối profile này</button></form>
+        <div class="button-group connector-description"><button id="check-now" class="btn btn-secondary btn-sm" type="button" data-icon="sync">Kiểm tra kết nối ngay</button><button id="resume" class="btn btn-primary btn-sm" type="button" data-icon="play" hidden>Tiếp tục nhận lệnh</button><button id="pause" class="btn btn-secondary btn-sm" type="button" data-icon="pause" hidden>Tạm dừng</button><button id="disconnect" class="btn btn-danger btn-sm" type="button" data-icon="unplug" hidden>Ngắt profile này</button></div>
+        <button id="export-legacy" class="text-button connector-description" type="button" hidden>Xuất dữ liệu cục bộ từ bản v1 (nếu cần)</button>
+      </section>
+      <section class="glass-card connector-card" aria-labelledby="permissions-heading"><h2 id="permissions-heading" class="heading-icon" data-icon="shield">Quyền truy cập Google</h2><p id="permission-status" class="notice" role="status">Đang kiểm tra quyền Google…</p><button id="grant" class="btn btn-secondary connector-description" type="button" data-icon="shield">Cấp quyền phát hiện & đồng bộ Google</button><p class="muted fine-print connector-description">Áp dụng cho accounts.google.com, one.google.com, myaccount.google.com và families.google.com. Tiện ích dùng quyền này để tìm email, đồng bộ dữ liệu và tự gỡ thành viên Family theo lịch bạn đã lưu. Người bị gỡ sẽ mất quyền dùng mọi dịch vụ mà nhóm chia sẻ. Tiện ích không đọc nội dung Gmail, cookie hoặc mật khẩu.</p><p class="muted fine-print connector-description">“Chỉ tìm email” không kiểm tra gói hoặc Family. Bộ chọn Google có thể hiển thị tài khoản đã đăng xuất; phần mềm không coi đó là phiên hợp lệ.</p></section>
+    </div>
+    <section class="glass-card connector-support" aria-labelledby="payments-heading">
+      <h2 id="payments-heading" class="heading-icon" data-icon="clock">Gói của chủ Family</h2>
+      <p class="muted fine-print connector-description">Khi đồng bộ, tiện ích xem mục Gói đăng ký trên myaccount.google.com của tài khoản đã xác nhận là chủ nhóm. Bạn có thể cho phép đối chiếu thêm tại Google Payments.</p>
+      <p class="notice connector-description" id="payments-status" role="status">Đang kiểm tra quyền đọc gói…</p>
+      <p class="muted fine-print connector-description">Nếu được cấp quyền, tiện ích mở danh sách gói đang hoạt động trên payments.google.com. Trung tâm nhận thông tin về các gói Google AI, Google One hoặc YouTube được hỗ trợ, trạng thái và mốc ngày có nhãn rõ ràng. Tiện ích không gửi thông tin thẻ hay lịch sử giao dịch, không gia hạn hoặc hủy gói.</p>
+      <div class="button-group connector-description">
+        <button id="grant-payments" class="btn btn-secondary" type="button" data-icon="shield" hidden>Cấp quyền đọc gói Google Payments</button>
+        <button id="revoke-payments" class="btn btn-secondary" type="button" data-icon="shield" hidden>Tắt đọc gói Google Payments</button>
+      </div>
+      <p id="payments-error" class="form-error" role="alert"></p>
+    </section>
+    <section class="glass-card connector-support" aria-labelledby="background-heading"><h2 id="background-heading" class="heading-icon" data-icon="info">Khi đóng cửa sổ trình duyệt</h2><p class="notice connector-description">Nếu Chrome/Edge thoát hẳn hoặc profile bị dừng, không thể đọc dữ liệu mới. Dữ liệu đã lưu, mã ghép và lệnh chờ vẫn giữ; không cần ghép lại khi mở profile.</p><p class="muted fine-print connector-description">Muốn cho phép nền: Chrome → chrome://settings/system → “Tiếp tục chạy ứng dụng nền khi đóng Google Chrome”; Edge → edge://settings/systemAndPerformance → cho phép tiện ích/ứng dụng chạy nền. Extension không tự đổi cài đặt này, không bảo đảm profile luôn chạy khi bạn thoát hẳn trình duyệt, tắt nền hoặc Windows ngủ.</p><p class="muted fine-print connector-description">Mỗi profile cần cài và ghép riêng. Không dùng ẩn danh; Firefox chưa được hỗ trợ. Chỉ tab kiểm tra do công cụ tạo tự đóng, không tự tắt cửa sổ bạn dùng.</p></section>
+    <footer class="footer connector-footer">Gmail Center · Bộ kết nối cục bộ · Công cụ độc lập, không liên kết với Google</footer>
+  </main>
+</body>
+</html>

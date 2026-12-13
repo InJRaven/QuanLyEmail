@@ -1,0 +1,232 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <title>Gmail Center — Trung tâm toàn máy</title>
+  <link rel="stylesheet" href="theme.css">
+  <link rel="stylesheet" href="styles.css">
+  <link rel="stylesheet" href="hub.css">
+  <script type="module" src="app.js"></script>
+</head>
+<body class="admin-body">
+  <a class="skip-link" href="#main-content">Bỏ qua điều hướng</a>
+  <aside id="sidebar" class="sidebar" aria-label="Điều hướng trung tâm">
+    <div class="sidebar-heading"><a class="brand sidebar-brand" href="#overview"><span class="brand-mark" data-icon="mail" aria-hidden="true"></span><span><span class="brand-word">GMAIL</span> CENTER<small>LOCAL ACCOUNT MANAGER</small></span></a><button id="sidebar-close" class="btn btn-quiet icon-only" type="button" aria-label="Đóng điều hướng" data-icon="close"></button></div>
+    <div class="sidebar-section-label">KHÔNG GIAN QUẢN LÝ</div>
+    <nav class="sidebar-nav" aria-label="Điều hướng chính">
+      <a class="nav-item" href="#overview" data-icon="dashboard">Tổng quan</a>
+      <a class="nav-item is-active" href="#accounts-section" data-icon="mail" aria-current="location">Tài khoản Google</a>
+      <a class="nav-item" href="#family-section" data-icon="users">Quản lý Family</a>
+      <a class="nav-item" href="manage.html" data-icon="clock" target="_blank" rel="noopener noreferrer">Gói &amp; thông báo</a>
+      <a class="nav-item" href="#profiles-section" data-icon="profiles">Trình duyệt & profile</a>
+      <a class="nav-item" href="#jobs-section" data-icon="queue">Hàng đợi đồng bộ</a>
+    </nav>
+    <div class="sidebar-section-label">HƯỚNG DẪN</div>
+    <nav class="sidebar-nav" aria-label="Tài liệu sử dụng"><a class="nav-item" href="#guide" data-icon="help">Kết nối & sử dụng</a></nav>
+    <div class="sidebar-bottom"><div class="sidebar-local"><span class="sidebar-local-icon" data-icon="shield" aria-hidden="true"></span><div><strong>Lưu trữ cục bộ</strong><p>Không lấy cookie / mật khẩu</p></div></div><p class="sidebar-address font-mono">127.0.0.1:47831</p></div>
+  </aside>
+  <button id="sidebar-backdrop" class="sidebar-backdrop" type="button" aria-label="Đóng điều hướng" tabindex="-1" hidden></button>
+  <div class="admin-shell">
+    <header class="app-header">
+      <div class="header-title"><button id="sidebar-toggle" class="btn btn-secondary icon-only" type="button" aria-controls="sidebar" aria-expanded="false" aria-label="Mở điều hướng" data-icon="menu"></button><div class="header-breadcrumb"><span>Không gian làm việc</span><strong id="workspace-title">Tài khoản Google</strong></div></div>
+      <div class="header-status"><a class="header-help" href="#guide" data-icon="help">Hướng dẫn</a><span id="hub-status" class="local-pill" role="status"><span data-icon="check" aria-hidden="true"></span><span id="hub-status-text">TRUNG TÂM CỤC BỘ</span></span></div>
+    </header>
+    <main id="main-content" class="workspace-layout">
+      <section id="overview" class="page-intro" data-page="overview" aria-labelledby="page-title">
+        <div><p class="eyebrow">GOOGLE AI & FAMILY · QUẢN LÝ CỤC BỘ</p><h1 id="page-title">Mọi tài khoản. <span class="text-red">Một nơi quản lý.</span></h1><p>Theo dõi gói AI, nhóm Family và các profile trình duyệt — rõ trạng thái, đúng tài khoản.</p></div>
+        <div class="intro-actions"><a class="btn btn-secondary btn-sm" href="#profiles-section" data-icon="profiles">Quản lý profile</a><a class="btn btn-quiet btn-sm" href="#jobs-section" data-icon="queue">Xem hàng đợi</a></div>
+      </section>
+      <div id="connection-error" class="notice error-notice" role="alert" hidden></div>
+      <section id="stats" class="stats-grid" data-page="overview" aria-label="Tổng quan tài khoản"></section>
+      <section class="glass-card overview-summary" data-page="overview" aria-labelledby="overview-summary-heading"><h2 id="overview-summary-heading">Kiểm tra tập trung, không mở dồn profile</h2><p>Đồng bộ AI/Family tất cả dùng tối đa 2 luồng. Mỗi luồng chỉ nhận profile mới khi lượt trước đã dọn xong. Cửa sổ do công cụ tự mở sẽ đóng sau khi hoàn tất; cửa sổ bạn mở sẵn hoặc có tab bạn sử dụng được giữ lại.</p><div class="button-group"><a href="#accounts-section" class="btn btn-primary" data-icon="mail">Đến tài khoản & đồng bộ</a><a href="#jobs-section" class="btn btn-secondary" data-icon="queue">Theo dõi 2 luồng</a></div></section>
+      <section class="glass-card scheduler-panel" aria-labelledby="scheduler-heading"><div class="scheduler-heading"><span id="scheduler-mark" class="scheduler-mark" data-icon="queue" aria-hidden="true"></span><div><div class="scheduler-title"><h2 id="scheduler-heading">Điều phối đồng bộ</h2><span class="scheduler-limit">Tối đa 2 profile song song</span></div><p id="scheduler-state" role="status">Đang tải trạng thái hàng đợi…</p></div></div><button id="scheduler-toggle" class="btn btn-secondary btn-sm" type="button" data-icon="pause" disabled>Tạm dừng cấp lượt mới</button></section>
+
+      <section id="accounts-section" class="accounts-workspace" data-page="accounts" aria-labelledby="accounts-heading">
+        <div class="glass-card account-panel">
+          <div class="section-heading"><div class="section-copy"><p class="eyebrow">DANH MỤC TÀI KHOẢN</p><h2 id="accounts-heading" class="heading-icon" tabindex="-1" data-icon="mail">Danh sách tài khoản Google</h2><p>Gói, hạn mức và Family được đối chiếu riêng theo từng email / profile.</p></div><div class="button-group account-view-actions"><button id="toggle-account-emails" class="btn btn-secondary btn-sm" type="button" aria-pressed="false" aria-controls="accounts" aria-describedby="account-email-visibility-state" data-icon="eye-off">Ẩn email</button><button id="removed-accounts-open" class="btn btn-secondary btn-sm" type="button" data-icon="archive" disabled>Tài khoản đã xóa (0)</button></div></div>
+          <div class="action-toolbar"><div class="toolbar-actions"><button id="sync-all" class="btn btn-primary" type="button" data-icon="sync">Đồng bộ AI/Family tất cả</button><button id="discover-all" class="btn btn-secondary" type="button" data-icon="search" title="Chỉ tìm email, không đọc Google AI hoặc Family">Chỉ tìm email</button></div><div class="toolbar-exports" aria-label="Xuất dữ liệu"><span class="toolbar-note">Xuất dữ liệu</span><a class="btn btn-secondary btn-sm" href="api/export.csv" download data-icon="download">CSV</a><a class="btn btn-secondary btn-sm" href="api/export.json" download data-icon="download">JSON</a></div></div>
+          <p class="batch-explanation">Tối đa <strong>2 profile song song</strong> · Tự đóng cửa sổ đồng bộ do công cụ mở khi xong · Giữ cửa sổ/tab bạn dùng. Dùng “Chỉ tìm email” khi cần cập nhật email mới.</p>
+          <p id="account-email-visibility-state" class="email-visibility-state" role="status">Ẩn/hiện chỉ che địa chỉ trong bảng, không xóa tài khoản hoặc thay đổi đồng bộ.</p>
+          <p id="account-removal-unavailable" class="notice account-removal-notice" role="status" hidden>Máy chủ trung tâm chưa nạp tính năng xóa tài khoản. Chờ các lệnh và dọn tab kết thúc, khởi động lại Start-Center.ps1 rồi Ctrl+F5 trang này. Không cần Reload extension hoặc ghép nối lại.</p>
+          <div class="toolbar"><div class="filters"><label class="search-field"><span class="filter-label">Tìm tài khoản</span><span class="search-control"><span data-icon="search" aria-hidden="true"></span><input id="search" class="admin-input" type="search" placeholder="Tìm email hoặc tên profile…"></span></label><label><span class="filter-label">Profile nguồn</span><select id="profile-filter" class="admin-select"><option value="">Tất cả profile</option></select></label><label><span class="filter-label">Tình trạng</span><select id="status-filter" class="admin-select"><option value="all">Mọi tình trạng</option><option value="managed-profiles">Thuộc profile đang quản lý</option><option value="ai">Có gói AI</option><option value="none">Không có gói</option><option value="lost">Mất gói đã ghi nhận</option><option value="errors">Cần xử lý</option><option value="family">Có Family</option><option value="family-slots">Family còn slot / chưa có nhóm</option></select></label></div><div class="filter-results"><p id="account-count" class="table-caption" aria-live="polite"></p><button id="reset-account-filters" class="btn btn-quiet btn-sm" type="button" data-icon="close" hidden>Xóa bộ lọc</button></div><p id="account-filter-state" class="account-filter-state" role="status" hidden></p></div>
+          <p class="table-hint">Màn hình hẹp hiển thị mỗi tài khoản thành một thẻ. Các thao tác vẫn giữ đúng profile nguồn.</p>
+          <div class="glass-table-wrap table-scroll" tabindex="0" role="region" aria-label="Bảng tài khoản Google"><table class="glass-table account-table" role="table"><caption class="sr-only">Gói đã đọc và tổng hạn mức, Family, thời điểm kiểm tra và thao tác theo từng email / profile.</caption><thead role="rowgroup"><tr role="row"><th scope="col" role="columnheader">Tài khoản / profile</th><th scope="col" role="columnheader">Google AI / One</th><th scope="col" role="columnheader">Nhóm Family</th><th scope="col" role="columnheader">Kết quả đồng bộ</th><th scope="col" role="columnheader">Thao tác</th></tr></thead><tbody id="accounts" role="rowgroup"></tbody></table></div>
+          <div id="empty" class="empty-state"><div class="empty-icon" data-icon="mail" aria-hidden="true"></div><h3 id="account-empty-title">Chưa có tài khoản được phát hiện</h3><p id="account-empty-description">Kết nối ít nhất một profile, sau đó bấm “Đồng bộ AI/Family”. Không cần nhập danh sách email.</p></div>
+          <details class="panel-notes"><summary data-icon="info">Về dữ liệu, hạn mức & thao tác xóa</summary><p>Tổng hạn mức không phải dung lượng còn trống. Tên gói không xác nhận trạng thái thanh toán; thông tin gia hạn, nguồn quyền lợi và bằng chứng nằm trong “Chi tiết”. “Xóa tài khoản” chỉ bỏ email trong đúng profile khỏi trung tâm, không xóa tài khoản Google. Có thể khôi phục tại “Tài khoản đã xóa”.</p></details>
+        </div>
+      </section>
+
+      <section id="profiles-section" class="glass-card profiles-panel" aria-labelledby="profiles-heading"><div class="section-heading"><div class="section-copy"><p class="eyebrow">NGUỒN KẾT NỐI</p><h2 id="profiles-heading" class="heading-icon" data-icon="profiles">Trình duyệt & profile</h2><p id="profile-summary">Chỉ profile đã ghép extension mới cung cấp được dữ liệu tài khoản.</p></div><div class="button-group"><button id="removed-profiles-open" class="btn btn-secondary btn-sm" type="button" data-icon="archive" disabled>Profile đã xóa (0)</button><button id="rescan" class="btn btn-secondary btn-sm" type="button" data-icon="sync">Quét lại profile</button><button id="pair-manual" class="btn btn-primary btn-sm" type="button" data-icon="plus">Kết nối profile khác</button></div></div><div id="profiles" class="profile-grid"></div><details class="panel-notes"><summary data-icon="shield">Quyền riêng tư & khôi phục profile</summary><p>“Xóa khỏi trung tâm” không xóa dữ liệu trình duyệt hay đăng xuất Gmail. Khôi phục tại “Profile đã xóa”. Chỉ đọc dữ liệu từ profile đã ghép và được cấp quyền; Firefox chưa được hỗ trợ.</p></details></section>
+
+      <section id="family-section" class="glass-card account-panel" data-page="family" aria-labelledby="family-heading" hidden>
+        <div class="section-heading">
+          <div class="section-copy">
+            <h2 id="family-heading" class="heading-icon" data-icon="users">Quản lý Family</h2>
+            <p>Theo dõi gói của chủ nhóm, tra cứu lịch sử thành viên và đặt giờ tự gỡ theo giờ Việt Nam (UTC+7).</p>
+          </div>
+          <div class="button-group account-view-actions">
+            <button id="toggle-family-emails" type="button" class="btn btn-secondary btn-sm" aria-pressed="false" aria-controls="family-plans family-list family-other">Ẩn email</button>
+            <a class="btn btn-secondary btn-sm" href="#accounts-section" data-icon="sync">Đến trang đồng bộ</a>
+          </div>
+        </div>
+        <div class="toolbar">
+          <div class="filters">
+            <label class="search-field"><span class="filter-label">Thành viên</span>
+              <span class="search-control"><span data-icon="search" aria-hidden="true"></span><input id="family-search" class="admin-input" type="search" placeholder="Tìm email hoặc tên thành viên…"></span>
+            </label>
+            <label><span class="filter-label">Người quản lý nhóm</span>
+              <select id="family-manager" class="admin-select"><option value="">Tất cả nhóm</option></select>
+            </label>
+            <label><span class="filter-label">Tình trạng</span>
+              <select id="family-filter" class="admin-select">
+                <option value="all">Hiện tại và trước đây</option>
+                <option value="current">Đang trong nhóm</option>
+                <option value="scheduled">Có lịch gỡ</option>
+                <option value="review">Cần kiểm tra</option>
+                <option value="ended">Đã rời nhóm</option>
+              </select>
+            </label>
+          </div>
+          <details id="family-plans" open>
+            <summary data-icon="spark">Gói của chủ nhóm <span id="family-plan-count"></span></summary>
+            <p id="family-plan-hint" hidden></p>
+            <div id="family-plan-list" role="region" aria-label="Gói đăng ký theo chủ nhóm" tabindex="0"></div>
+          </details>
+          <div class="filter-results">
+            <p id="family-count" class="table-caption" aria-live="polite"></p>
+            <button id="family-reset" class="btn btn-quiet btn-sm" type="button" hidden data-icon="close">Xóa bộ lọc</button>
+          </div>
+          <p id="family-upgrade" class="notice" role="status" hidden>Khởi động lại trung tâm và tải lại tiện ích trong profile chủ nhóm để đồng bộ danh sách Family.</p>
+        </div>
+        <div id="family-table" class="glass-table-wrap" role="region" aria-label="Các lần tham gia Family" tabindex="0" hidden>
+          <table class="glass-table account-table family-table" role="table">
+            <thead role="rowgroup"><tr role="row">
+              <th scope="col" role="columnheader">Thành viên</th>
+              <th scope="col" role="columnheader">Người quản lý</th>
+              <th scope="col" role="columnheader">Lần ghi nhận</th>
+              <th scope="col" role="columnheader">Trạng thái và hạn gỡ</th>
+              <th scope="col" role="columnheader">Thao tác</th>
+            </tr></thead>
+            <tbody id="family-list" role="rowgroup"></tbody>
+          </table>
+        </div>
+        <div id="family-empty" class="empty-state" hidden>
+          <div class="empty-icon" data-icon="users" aria-hidden="true"></div>
+          <h3 id="family-empty-heading"></h3><p id="family-empty-note"></p>
+        </div>
+        <details id="family-other" class="panel-notes" open hidden>
+          <summary id="family-other-summary"></summary>
+          <p id="family-other-note" hidden></p>
+          <ul id="family-other-list"></ul>
+        </details>
+      </section>
+      <div class="bottom-grid route-content">
+        <section id="jobs-section" class="glass-card jobs-panel" aria-labelledby="jobs-heading">
+          <div class="section-heading"><div class="section-copy"><p class="eyebrow">TIẾN ĐỘ THEO PROFILE</p><h2 id="jobs-heading" class="heading-icon" data-icon="queue">Hàng đợi đồng bộ</h2><p>Lệnh đang hoạt động, đóng cửa sổ đồng bộ và kết quả gần nhất.</p></div><span class="queue-caption">Song song · tối đa 2 profile</span></div>
+          <div id="queue-summary" class="queue-summary" aria-label="Số lệnh theo trạng thái"></div>
+          <p id="queue-state" class="queue-state" role="status">Đang tải trạng thái hàng đợi…</p>
+          <div id="jobs" class="job-list"></div>
+          <div class="panel-footnote"><span data-icon="info" aria-hidden="true"></span><p>Số tài khoản đã xử lý không phải số đọc thành công. Lệnh chưa đầy đủ / có lỗi vẫn cần xem kết quả từng mục. Không dự đoán thời gian hoặc phần trăm tiến trình.</p></div>
+        </section>
+        <section id="guide" class="glass-card guide" aria-labelledby="guide-heading">
+          <div class="section-heading"><div class="section-copy"><p class="eyebrow">BẮT ĐẦU NHANH</p><h2 id="guide-heading" class="heading-icon" data-icon="help">Kết nối & sử dụng</h2><p>Thiết lập một lần cho từng profile.</p></div></div>
+          <div class="guide-content">
+            <ol class="steps">
+              <li><strong>Cài bộ kết nối</strong><span>Trong đúng profile, mở chrome://extensions hoặc edge://extensions, bật Chế độ nhà phát triển rồi chọn Tải tiện ích đã giải nén và chọn thư mục extension của dự án. Nếu đã cài, bấm Tải lại (Reload) và kiểm tra phiên bản 2.6.0.</span></li>
+              <li><strong>Ghép mã & cấp quyền</strong><span>Vào Trình duyệt & profile, tạo mã trên thẻ profile, dán vào “Kết nối / trạng thái” của tiện ích rồi cấp quyền Google. Sau khi tải lại tiện ích, profile đã ghép vẫn giữ kết nối.</span></li>
+              <li><strong>Đồng bộ tập trung</strong><span>“Đồng bộ AI/Family” đọc cả hai mục. “Chỉ tìm email” chỉ cập nhật danh sách tài khoản. Bạn có thể đóng tab kết nối sau khi thiết lập xong.</span></li>
+            </ol>
+            <p class="notice">Để theo dõi Family, vào Tài khoản Google và bấm Đồng bộ trên dòng của người quản lý. Mở Quản lý Family, tìm email rồi bấm Lịch sử để xem các nhóm đã ghi nhận từ khi bắt đầu đồng bộ danh sách.</p>
+            <details class="guide-notes">
+              <summary>Xem ngày hết hạn hoặc gia hạn của từng gói</summary>
+              <p>Vào Quản lý Family, chọn người quản lý rồi mở Gói của chủ nhóm. Bấm Đồng bộ để đọc lại. Muốn đối chiếu ngày trên trang gốc, bấm Xem gói Google.</p>
+              <p>Ngày gia hạn hoặc thanh toán cho biết kỳ tiếp theo. Chỉ dùng mốc “Hết hạn” để xác định ngày gói kết thúc. Nếu thiếu ngày, bạn có thể bấm Nhập ngày để lưu riêng trên máy.</p>
+              <p>Nếu muốn đọc thêm từ Google Payments, vào Bộ kết nối trong profile chủ nhóm và bấm “Cấp quyền đọc gói Google Payments”.</p>
+            </details>
+            <details class="guide-notes">
+              <summary>Đặt, đổi hoặc hủy lịch gỡ thành viên</summary>
+              <p>Bấm Đặt lịch gỡ, chọn ngày giờ Việt Nam (UTC+7) hoặc tính hạn theo số ngày. Kiểm tra email thành viên và người quản lý trước khi bấm Lưu lịch tự gỡ. Muốn đổi hoặc hủy trước khi lệnh chạy, bấm Xem lịch gỡ.</p>
+              <p>Đến hạn bạn đặt, tiện ích kiểm tra lại nhóm và email rồi tự gỡ thành viên. Người đó sẽ mất quyền dùng tất cả dịch vụ mà nhóm chia sẻ. Lịch vẫn còn sau khi khởi động lại trung tâm. Máy ngủ, trung tâm tắt, hàng đợi bận hoặc profile chưa kết nối có thể làm chậm thao tác.</p>
+              <p>Nếu thấy “Cần kiểm tra”, hãy kiểm tra Family trên Google và đồng bộ lại trước khi đặt lịch mới.</p>
+            </details>
+            <details class="guide-notes">
+              <summary>Phạm vi dữ liệu & kết nối nền</summary>
+              <p>Đồng bộ tất cả kiểm tra tối đa 2 profile song song rồi dọn cửa sổ do công cụ mở. Công cụ giữ cửa sổ mở sẵn hoặc có tab bạn dùng, không tự đăng nhập hay tắt cưỡng bức trình duyệt. Bộ kết nối nhận lệnh trực tiếp và kiểm tra dự phòng mỗi 30 giây khi trình duyệt cho phép chạy nền.</p>
+              <p>Tiện ích đọc dữ liệu hiển thị trên Google, không đọc cookie hoặc mật khẩu. Nếu gặp lỗi đọc, trung tâm giữ kết quả cũ cùng thời điểm kiểm tra.</p>
+            </details>
+          </div>
+        </section>
+      </div>
+      <footer class="footer workspace-footer"><span><strong>Gmail Center</strong> · Công cụ độc lập, không liên kết với Google.</span><span>Dữ liệu cục bộ · Không đọc nội dung Gmail · Không xuất cookie</span></footer>
+    </main>
+  </div>
+
+  <dialog id="pair-dialog" class="modal-dialog" aria-labelledby="pair-heading"><form method="dialog"><div class="dialog-heading"><h2 id="pair-heading" class="heading-icon" data-icon="link">Kết nối profile</h2><button class="btn btn-secondary icon-only" value="close" aria-label="Đóng" data-icon="close"></button></div><p id="pair-target" class="muted"></p><p class="notice connector-description">Mở extension trong đúng profile → “Kết nối / trạng thái profile này”. Dán mã bên dưới. Không gửi mã này cho người khác.</p><div id="pair-code" class="pair-code"></div><p id="pair-expiry" class="muted fine-print"></p><p class="muted connector-description fine-print">Nếu profile chưa cài extension, tải tiện ích đã giải nén từ thư mục extension của dự án trước. Ghép và cấp quyền xong có thể đóng tab; tiến trình nền nhận lệnh khi profile còn chạy.</p><div class="dialog-actions"><button class="btn btn-primary" value="close" data-icon="check">Đã hiểu</button></div></form></dialog>
+  <dialog id="details-dialog" class="modal-dialog dialog-wide" aria-labelledby="details-heading"><form method="dialog"><div class="dialog-heading"><h2 id="details-heading" class="heading-icon" data-icon="info">Chi tiết dữ liệu đọc được</h2><button class="btn btn-secondary icon-only" value="close" aria-label="Đóng" data-icon="close"></button></div><div id="details"></div><div class="dialog-actions"><button class="btn btn-secondary" value="close">Đóng</button></div></form></dialog>
+  <dialog id="remove-account-dialog" class="modal-dialog" aria-labelledby="remove-account-title"><form id="remove-account-form"><div class="dialog-heading"><h2 id="remove-account-title">Xóa tài khoản khỏi trung tâm?</h2><button id="remove-account-close" class="btn btn-secondary icon-only" type="button" aria-label="Đóng" data-icon="close"></button></div><p id="remove-account-email" class="remove-profile-name"></p><p id="remove-account-profile" class="muted fine-print"></p><p class="notice">Chỉ bỏ email này trong đúng profile ở trên khỏi danh sách quản lý. Không xóa tài khoản Google, không đăng xuất Gmail, không rời Family và không xóa thư mục Chrome/Edge. Cùng email ở profile khác không bị ảnh hưởng.</p><p class="muted fine-print connector-description">Kết quả đã lưu được giữ để khôi phục tại “Tài khoản đã xóa”; tài khoản không tự hiện lại khi tìm email hoặc đồng bộ. Lệnh riêng cho email này sẽ dừng; lượt đồng bộ cả profile vẫn có thể hoàn tất các email khác nhưng không ghi kết quả mới cho tài khoản đã xóa.</p><p id="remove-account-error" class="form-error" role="alert"></p><div class="dialog-actions"><button id="remove-account-cancel" class="btn btn-secondary" type="button">Hủy</button><button id="remove-account-confirm" class="btn btn-danger" type="submit" data-icon="trash">Xóa khỏi trung tâm</button></div></form></dialog>
+  <dialog id="removed-accounts-dialog" class="modal-dialog dialog-wide" aria-labelledby="removed-accounts-title"><form method="dialog"><div class="dialog-heading"><h2 id="removed-accounts-title" class="heading-icon" data-icon="archive">Tài khoản đã xóa khỏi trung tâm</h2><button class="btn btn-secondary icon-only" value="close" aria-label="Đóng" data-icon="close"></button></div><p class="notice">Khôi phục chỉ hiển thị lại email và kết quả đã lưu trong đúng profile, không tự chạy lệnh đồng bộ. Nếu đã xóa cả profile, khôi phục tại “Profile đã xóa” trước. Dữ liệu này chưa bị xóa vĩnh viễn khỏi máy.</p><div id="removed-accounts-list" class="removed-profiles-list"></div><div class="dialog-actions"><button class="btn btn-secondary" value="close">Đóng</button></div></form></dialog>
+  <dialog id="remove-profile-dialog" class="modal-dialog" aria-labelledby="remove-profile-title"><form id="remove-profile-form"><div class="dialog-heading"><h2 id="remove-profile-title">Xóa profile khỏi trung tâm?</h2><button id="remove-profile-close" class="btn btn-secondary icon-only" type="button" aria-label="Đóng" data-icon="close"></button></div><p id="remove-profile-name" class="remove-profile-name"></p><p class="notice">Chỉ xóa khỏi danh sách quản lý. Không xóa thư mục profile trên máy, không xóa dữ liệu Chrome/Edge và không đăng xuất Gmail.</p><p id="remove-profile-impact" class="muted connector-description fine-print"></p><p class="muted fine-print connector-description">Profile sẽ không hiện lại khi quét. Có thể khôi phục tại “Profile đã xóa”; dữ liệu trung tâm được giữ, không bị xóa vĩnh viễn.</p><p id="remove-profile-error" class="form-error" role="alert"></p><div class="dialog-actions"><button id="remove-profile-cancel" class="btn btn-secondary" type="button">Hủy</button><button id="remove-profile-confirm" class="btn btn-danger" type="submit" data-icon="trash">Xóa khỏi trung tâm</button></div></form></dialog>
+  <dialog id="removed-profiles-dialog" class="modal-dialog dialog-wide" aria-labelledby="removed-profiles-title"><form method="dialog"><div class="dialog-heading"><h2 id="removed-profiles-title" class="heading-icon" data-icon="archive">Profile đã xóa khỏi trung tâm</h2><button class="btn btn-secondary icon-only" value="close" aria-label="Đóng" data-icon="close"></button></div><p class="notice">Các profile này vẫn còn nguyên trong trình duyệt. Khôi phục sẽ hiển thị lại profile và dữ liệu đã giữ; không tự chạy lại các lệnh đồng bộ đã dừng.</p><div id="removed-profiles-list" class="removed-profiles-list"></div><div class="dialog-actions"><button class="btn btn-secondary" value="close">Đóng</button></div></form></dialog>
+  <dialog id="revoke-dialog" class="modal-dialog" aria-labelledby="revoke-title"><form method="dialog"><div class="dialog-heading"><h2 id="revoke-title" class="heading-icon" data-icon="unplug">Ngắt kết nối profile?</h2><button class="btn btn-secondary icon-only" value="cancel" aria-label="Đóng" data-icon="close"></button></div><p id="revoke-target" class="remove-profile-name"></p><p class="notice">Thu hồi token kết nối với trung tâm. Dữ liệu đã lưu vẫn được giữ, không đăng xuất hoặc thay đổi tài khoản Google. Nếu profile đang kiểm tra, cần hủy lệnh và chờ dọn tab trước.</p><div class="dialog-actions"><button id="revoke-cancel" class="btn btn-secondary" value="cancel">Hủy</button><button class="btn btn-danger" value="confirm" data-icon="unplug">Xác nhận ngắt</button></div></form></dialog>
+  <dialog id="family-history" class="modal-dialog dialog-wide" aria-labelledby="family-history-heading">
+    <form method="dialog">
+      <div class="dialog-heading"><h2 id="family-history-heading" class="heading-icon" data-icon="archive">Lịch sử Family</h2><button class="btn btn-secondary icon-only" aria-label="Đóng" data-icon="close"></button></div>
+      <strong id="family-history-member" class="email-text"></strong>
+      <p class="muted fine-print">Các mốc dưới đây tính từ khi trung tâm bắt đầu ghi nhận thành viên, theo giờ Việt Nam.</p>
+      <div id="family-history-list"></div>
+      <div class="dialog-actions"><button class="btn btn-secondary">Đóng</button></div>
+    </form>
+  </dialog>
+  <dialog id="plan-date-dialog" class="modal-dialog" aria-labelledby="plan-date-heading">
+    <form id="plan-date-form">
+      <div class="dialog-heading">
+        <h2 id="plan-date-heading" class="heading-icon" data-icon="clock">Ngày theo dõi gói</h2>
+        <button id="plan-date-close" type="button" class="btn btn-secondary icon-only" aria-label="Đóng" data-icon="close"></button>
+      </div>
+      <dl class="detail-facts">
+        <dt>Chủ nhóm</dt><dd id="plan-date-owner"></dd>
+        <dt>Gói đăng ký</dt><dd id="plan-date-product"></dd>
+      </dl>
+      <label class="field">Loại ngày<select id="plan-kind" class="admin-select" required></select></label>
+      <label class="field">Ngày bạn ghi nhận<input id="plan-date" type="date" class="admin-input" required min="2000-01-01" max="2099-12-31"></label>
+      <p class="notice">Ngày bạn nhập được lưu riêng trên máy cho email và gói này. Thao tác này không thay đổi đăng ký Google hay lịch gỡ thành viên.</p>
+      <p id="plan-date-error" class="form-error" role="alert"></p>
+      <div class="dialog-actions">
+        <button type="button" id="plan-date-clear" class="btn btn-secondary" hidden>Xóa ngày nhập tay</button>
+        <button type="submit" id="plan-date-save" class="btn btn-primary">Lưu ngày</button>
+      </div>
+    </form>
+  </dialog>
+  <dialog id="family-schedule" class="modal-dialog" aria-labelledby="family-schedule-heading">
+    <form id="family-schedule-form" novalidate>
+      <div class="dialog-heading"><h2 id="family-schedule-heading" class="heading-icon" data-icon="clock">Đặt lịch tự gỡ</h2><button id="family-close" type="button" class="btn btn-secondary icon-only" aria-label="Đóng" data-icon="close"></button></div>
+      <dl class="detail-facts">
+        <dt>Thành viên</dt><dd id="family-member-email"></dd>
+        <dt>Người quản lý</dt><dd id="family-manager-email"></dd>
+        <dt>Lịch hiện tại</dt><dd id="family-current-expiry"></dd>
+      </dl>
+      <div id="family-editor">
+        <label class="field">Ngày giờ tự gỡ (giờ Việt Nam, UTC+7)<input id="family-expiry" type="datetime-local" class="admin-input" required></label>
+        <p id="family-deadline-preview" class="family-deadline" aria-live="polite"></p>
+        <details id="family-duration">
+          <summary>Tính hạn theo số ngày</summary>
+          <div class="family-duration-fields">
+            <label class="field">Bắt đầu lúc<input type="datetime-local" id="family-start" class="admin-input"></label>
+            <label class="field">Số ngày<input type="number" id="family-days" min="1" step="1" class="admin-input"></label>
+          </div>
+          <button type="button" id="family-apply-days" class="btn btn-secondary btn-sm">Tính và điền ngày giờ gỡ</button>
+        </details>
+        <p class="notice">Đến hạn, trung tâm có thể mở profile quản lý để tự gỡ thành viên. Người này sẽ mất quyền dùng tất cả dịch vụ mà nhóm chia sẻ. Nếu máy hoặc trung tâm đang tắt, việc gỡ có thể diễn ra muộn hơn.</p>
+      </div>
+      <p id="family-schedule-error" class="form-error" role="alert"></p>
+      <div class="dialog-actions">
+        <button type="button" id="family-cancel-schedule" class="btn btn-secondary" hidden>Hủy lịch gỡ</button>
+        <button type="submit" id="family-save" class="btn btn-danger">Lưu lịch tự gỡ</button>
+      </div>
+    </form>
+  </dialog>
+  <div id="toast" class="toast" role="status" hidden></div>
+</body>
+</html>

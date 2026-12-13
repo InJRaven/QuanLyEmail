@@ -1,0 +1,6 @@
+[
+  {"owner":"owner@example.com","product":"google-ai-pro","status":"active","kind":"renewal","date":"2028-06-18"},
+  {"owner":"owner@example.com","product":"youtube-premium","status":"active","kind":"payment","date":"2028-02-21"},
+  {"owner":"other@example.com","product":"google-one-other","status":"cancelled-renewal","kind":"expiry","date":"2028-08-01"},
+  {"owner":"other@example.com","product":"youtube-music-premium","status":"unknown","kind":null,"date":null}
+]

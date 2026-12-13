@@ -1,0 +1,20 @@
+{
+  "name": "google-ai-family-local-manager",
+  "version": "2.7.0",
+  "private": true,
+  "type": "module",
+  "description": "Local Google Family dashboard, subscription manager, CSV/JSON import and Telegram reminders",
+  "scripts": {
+    "start": "node hub/server.mjs --open",
+    "web": "node hub/web-server.mjs --open",
+    "test:manage": "node scripts/management-browser-smoke.mjs",
+    "theme:sync": "node scripts/sync-theme.mjs",
+    "test": "node --test tests/*.test.js",
+    "check": "node scripts/check.mjs",
+    "test:browser": "node scripts/hub-browser-smoke.mjs",
+    "package": "powershell.exe -NoProfile -NonInteractive -File scripts/package.ps1"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}

@@ -1,0 +1,5 @@
+owner,product,status,kind,date
+owner@example.com,google-ai-pro,active,renewal,2028-06-18
+owner@example.com,youtube-premium,active,payment,2028-02-21
+other@example.com,google-one-other,cancelled-renewal,expiry,2028-08-01
+other@example.com,youtube-music-premium,unknown,,

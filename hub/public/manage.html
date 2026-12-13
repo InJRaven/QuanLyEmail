@@ -1,0 +1,198 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <title>Quản lý gói đăng ký · Gmail Center</title>
+  <link rel="stylesheet" href="theme.css">
+  <link rel="stylesheet" href="styles.css">
+  <link rel="stylesheet" href="manage.css">
+  <script type="module" src="manage.js"></script>
+</head>
+<body>
+  <header class="masthead">
+    <div class="wrap bar">
+      <a class="brand" href="/center" aria-label="Về Gmail Center"><span class="brand-mark" data-icon="mail"></span><span><span class="brand-word">GMAIL</span> CENTER</span></a>
+      <nav class="button-group" aria-label="Liên kết nhanh">
+        <a class="btn btn-quiet btn-sm" href="/center" data-icon="dashboard">Trung tâm</a>
+        <a class="btn btn-quiet btn-sm" href="#telegram" data-icon="link">Telegram</a>
+        <button class="btn btn-secondary btn-sm" id="mask-emails" type="button" aria-pressed="false" data-icon="eye-off">Ẩn email</button>
+      </nav>
+    </div>
+  </header>
+  <main class="wrap">
+    <div class="intro bar">
+      <div>
+        <h1>Quản lý gói đăng ký</h1>
+        <p class="subline" id="today"></p>
+      </div>
+      <div class="button-group">
+        <button id="open-import" type="button" class="btn btn-secondary" data-icon="archive">Nhập CSV / JSON</button>
+        <button id="add-plan" type="button" class="btn btn-primary" data-icon="plus">Thêm gói</button>
+      </div>
+    </div>
+    <p id="offline" class="notice error-notice" role="alert" hidden></p>
+    <p id="hub-warning" class="notice" role="status" hidden></p>
+    <div id="overview" class="metrics" role="group" aria-label="Lọc theo ngày">
+      <button class="metric" type="button" data-scope="all" aria-pressed="true"><span data-icon="queue">Tổng số mục</span><strong id="total">—</strong></button>
+      <button class="metric" type="button" data-scope="soon" aria-pressed="false"><span data-icon="clock">Đến mốc trong 7 ngày</span><strong id="soon">—</strong></button>
+      <button class="metric" type="button" data-scope="past" aria-pressed="false"><span data-icon="warning">Đã qua ngày</span><strong id="past">—</strong></button>
+      <button class="metric" type="button" data-scope="missing" aria-pressed="false"><span data-icon="help">Chưa có ngày</span><strong id="missing">—</strong></button>
+    </div>
+
+    <div class="workspace">
+      <section class="glass-card register" aria-labelledby="register-title">
+        <div class="panel-head bar">
+          <h2 id="register-title">Danh sách theo dõi</h2>
+          <button type="button" class="btn btn-quiet btn-sm" id="reload" data-icon="sync">Tải lại</button>
+        </div>
+        <div class="filters">
+          <label class="search"><span class="sr-only">Tìm email hoặc tên gói</span><span data-icon="search"></span><input type="search" id="search" class="admin-input" autocomplete="off" placeholder="Tìm email hoặc tên gói"></label>
+          <label><span class="sr-only">Trạng thái</span><select class="admin-select" id="status-filter"><option value="">Mọi trạng thái</option></select></label>
+          <label><span class="sr-only">Loại ngày</span><select class="admin-select" id="kind-filter"><option value="">Mọi loại ngày</option></select></label>
+          <label><span class="sr-only">Nguồn dữ liệu</span><select class="admin-select" id="source-filter"><option value="">Mọi nguồn</option></select></label>
+        </div>
+        <div class="result-line bar">
+          <span id="found" role="status">Đang tải danh sách…</span>
+          <button class="btn btn-quiet btn-sm" id="reset-filters" type="button" data-icon="close" hidden>Xóa bộ lọc</button>
+        </div>
+        <p class="notice" id="mask-note" hidden>Chọn “Hiện email” để thêm, sửa, xóa hoặc nhập dữ liệu.</p>
+        <p class="notice" id="sync-note" hidden>Có dữ liệu Google quá 48 giờ hoặc lần đồng bộ gần nhất gặp lỗi. Bot vẫn dùng mốc đã lưu. Mở Gmail Center để đồng bộ lại các mục được đánh dấu.</p>
+        <table id="plan-table" hidden>
+          <caption class="sr-only">Các gói được theo dõi theo email và nguồn dữ liệu</caption>
+          <thead><tr><th scope="col">Tài khoản và gói</th><th scope="col">Trạng thái</th><th scope="col">Mốc theo dõi</th><th scope="col">Thao tác</th></tr></thead>
+          <tbody id="plan-rows"></tbody>
+        </table>
+        <div id="empty" class="empty" hidden>
+          <span data-icon="archive"></span>
+          <h3 id="empty-label"></h3>
+          <p id="empty-hint"></p>
+        </div>
+        <div id="pages" class="bar" hidden>
+          <span id="page-count"></span>
+          <div class="button-group">
+            <button id="prev" type="button" class="btn btn-secondary btn-sm">Trang trước</button>
+            <button id="next" type="button" class="btn btn-secondary btn-sm">Trang sau</button>
+          </div>
+        </div>
+        <div class="footnote" data-icon="info">
+          <p>Mỗi nguồn có thể ghi một ngày riêng cho cùng một gói. Ngày gia hạn là đầu kỳ tiếp theo. Mốc đã qua chưa đủ để kết luận gói đã hết hạn.</p>
+        </div>
+      </section>
+
+      <aside>
+        <section class="glass-card bot" id="telegram" aria-labelledby="bot-title">
+          <div class="bot-heading">
+            <svg class="plane" width="36" height="36" viewBox="0 0 36 36" fill="none" aria-hidden="true">
+              <circle cx="18" cy="18" r="18" fill="currentColor"></circle>
+              <path d="M8 16.6 26.6 9l-4.8 18-6.3-6.1L25 10.5l-12 8.2L8 16.6Z" stroke="#fff" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.45"></path>
+            </svg>
+            <div><h2 id="bot-title">Thông báo Telegram</h2><p id="telegram-state" aria-live="polite">Đang kiểm tra…</p></div>
+          </div>
+          <p class="subline" id="bot-user" hidden></p>
+          <form id="bot-form" autocomplete="off" hidden>
+            <label for="telegram-token" class="field">Bot token
+              <input type="password" id="telegram-token" class="admin-input" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Dán token từ @BotFather" required>
+            </label>
+            <button type="submit" class="btn btn-cyan" id="telegram-configure" data-icon="link">Kết nối bot</button>
+            <p class="hint">Dùng bot riêng. Token được lưu trên máy chạy web. Sau khi kết nối, mở liên kết riêng và bấm Start.</p>
+          </form>
+          <div id="bot-pair" hidden>
+            <p class="hint" id="link-hint"></p>
+            <a class="btn btn-cyan" id="telegram-link" target="_blank" rel="noreferrer noopener" data-icon="external" hidden>Mở Telegram</a>
+          </div>
+          <div id="bot-linked" hidden>
+            <p class="hint" id="bot-sent"></p>
+            <div class="button-group">
+              <button class="btn btn-cyan btn-sm" type="button" id="telegram-test" data-icon="check">Gửi thử</button>
+              <button class="btn btn-secondary btn-sm" type="button" id="telegram-enabled"></button>
+            </div>
+          </div>
+          <p class="form-error" id="bot-error" role="alert"></p>
+          <p class="form-error" id="bot-request-error" role="alert"></p>
+          <div class="button-group bot-settings" hidden>
+            <button class="btn btn-quiet btn-sm" type="button" id="telegram-relink">Tạo liên kết mới</button>
+            <button class="btn btn-quiet btn-sm" type="button" id="telegram-disconnect">Ngắt kết nối</button>
+          </div>
+          <div class="schedule">
+            <h3 class="heading-icon" data-icon="clock">Lịch nhắc theo giờ Việt Nam</h3>
+            <p>Bot báo khi trạng thái hoặc ngày theo dõi thay đổi. Từ 08:00, bot nhắc trước 7, 3 và 1 ngày, vào đúng ngày và một lần sau mốc.</p>
+            <p>Gửi <code>/status</code> trong cuộc trò chuyện riêng để xem tình trạng gói. Bot che email trong thông báo.</p>
+            <p>Giữ máy chủ web chạy để nhận tin. Bot dùng dữ liệu đã lưu. Mở Gmail Center khi cần đồng bộ Google. Với gói chưa có ngày, bấm Thêm ngày để tự đặt mốc riêng.</p>
+          </div>
+        </section>
+        <section class="glass-card backup" aria-labelledby="backup-title">
+          <h2 id="backup-title" class="heading-icon" data-icon="download">Xuất dữ liệu riêng</h2>
+          <p class="hint">Tệp chứa các gói bạn tự thêm và nhập, gồm email đầy đủ. Bạn có thể dùng để nhập lại sau.</p>
+          <div class="button-group">
+            <a href="/api/manage/export.csv" download class="btn btn-secondary btn-sm" data-icon="download">Tải CSV</a>
+            <a href="/api/manage/export.json" download class="btn btn-secondary btn-sm" data-icon="download">Tải JSON</a>
+          </div>
+        </section>
+      </aside>
+    </div>
+  </main>
+
+  <dialog class="modal-dialog" id="plan-dialog" aria-labelledby="plan-title">
+    <form id="plan-form">
+      <div class="dialog-heading"><h2 id="plan-title">Thêm gói</h2><button class="btn btn-secondary icon-only" type="button" data-close data-icon="close" aria-label="Đóng"></button></div>
+      <p class="hint">Gói lưu ở danh sách riêng. Việc chỉnh sửa không thay đổi đăng ký Google hoặc lịch gỡ thành viên.</p>
+      <label class="field">Email chủ gói<input type="email" id="owner" autocomplete="off" class="admin-input" spellcheck="false" required placeholder="ten@example.com"></label>
+      <div class="form-grid">
+        <label class="field">Gói đăng ký<select class="admin-select" id="product" required></select></label>
+        <label class="field">Trạng thái<select class="admin-select" id="status" required></select></label>
+        <label class="field">Loại ngày<select class="admin-select" id="kind"><option value="">Chưa có ngày</option></select></label>
+        <label class="field">Ngày theo dõi<input class="admin-input" type="date" min="2000-01-01" max="2099-12-31" id="date"></label>
+      </div>
+      <p id="plan-error" class="form-error" role="alert"></p>
+      <div class="dialog-actions">
+        <button class="btn btn-secondary" data-close type="button">Hủy</button>
+        <button class="btn btn-primary" type="submit" id="save-plan" data-icon="check">Lưu gói</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog class="modal-dialog dialog-wide" id="import-dialog" aria-labelledby="import-title">
+    <div class="dialog-heading"><h2 id="import-title">Nhập gói từ CSV hoặc JSON</h2><button class="btn btn-secondary icon-only" type="button" data-close data-icon="close" aria-label="Đóng"></button></div>
+    <p class="hint">Mỗi dòng ứng với một email và một gói. Dữ liệu trùng cặp này sẽ cập nhật mục trong danh sách riêng. Các mục đồng bộ từ Google được giữ nguyên.</p>
+    <div class="button-group examples">
+      <a href="/examples/subscriptions.csv" download class="btn btn-secondary btn-sm" data-icon="download">Mẫu CSV</a>
+      <a href="/examples/subscriptions.json" download class="btn btn-secondary btn-sm" data-icon="download">Mẫu JSON</a>
+    </div>
+    <div class="import-source">
+      <label class="field">Chọn tệp UTF-8<input type="file" class="admin-input" id="import-file" accept=".csv,.json,application/json,text/csv"></label>
+      <label class="field">Định dạng<select class="admin-select" id="import-format"><option value="csv">CSV</option><option value="json">JSON</option></select></label>
+    </div>
+    <label class="field">Nội dung tệp hoặc dữ liệu dán trực tiếp<textarea id="import-content" class="admin-textarea" rows="5" autocomplete="off" spellcheck="false" placeholder="owner,product,status,kind,date"></textarea></label>
+    <p class="hint">Tối đa 1.000 dòng và 1 MB mỗi lần nhập. Chỉ dùng các trường trong tệp mẫu. Không nhập mật khẩu hay token.</p>
+    <p class="form-error" role="alert" id="import-error"></p>
+    <section id="preview" hidden>
+      <h3 id="import-summary" role="status"></h3>
+      <ul id="import-errors"></ul>
+      <div class="preview-scroll" tabindex="0" role="region" aria-label="Các dòng xem trước">
+        <table id="preview-table">
+          <thead><tr><th>Email</th><th>Gói</th><th>Trạng thái</th><th>Mốc theo dõi</th></tr></thead>
+          <tbody id="preview-rows"></tbody>
+        </table>
+      </div>
+    </section>
+    <div class="dialog-actions">
+      <button class="btn btn-quiet" data-close type="button">Hủy</button>
+      <button id="preview-import" class="btn btn-secondary" type="button" data-icon="eye">Xem trước</button>
+      <button id="commit-import" class="btn btn-primary" type="button" data-icon="check" disabled>Xác nhận nhập</button>
+    </div>
+  </dialog>
+
+  <dialog class="modal-dialog" id="confirm-dialog" aria-labelledby="confirm-title">
+    <h2 id="confirm-title"></h2>
+    <p id="confirm-detail" class="hint"></p>
+    <p class="form-error" role="alert" id="confirm-error"></p>
+    <div class="dialog-actions">
+      <button class="btn btn-secondary" data-close type="button" autofocus>Hủy</button>
+      <button class="btn btn-danger" type="button" id="confirm-action"></button>
+    </div>
+  </dialog>
+  <div id="message" class="toast" role="status" hidden></div>
+</body>
+</html>
