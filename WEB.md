@@ -1,4 +1,4 @@
-# Gmail Center Web v2.7.0
+# Gmail Center Web v2.8.1
 
 Theo dõi thời hạn của Google AI, Google One và YouTube. Bạn có thể dùng danh sách tự nhập độc lập hoặc xem thêm dữ liệu đã đồng bộ của chủ Family. Bản web chạy trên máy của bạn ở `127.0.0.1:47832`.
 
@@ -11,6 +11,12 @@ Theo dõi thời hạn của Google AI, Google One và YouTube. Bạn có thể 
 Giữ máy tính thức, có mạng và giữ tiến trình web chạy để bot nhận lệnh, gửi tin. Có thể đóng tab web. Dùng Ctrl+C trong cửa sổ chạy web để dừng. Sau khi khởi động lại máy, mở **Start-Web.cmd**. Web tự đọc cấu hình lần trước.
 
 Bản đầy đủ còn có `node .\hub\server.mjs --open` để chạy [Gmail Center](http://127.0.0.1:47831/) và web cùng lúc. Trong trường hợp này, nếu web do trung tâm khởi động, tắt tiến trình trung tâm cũng dừng web. Muốn chạy bot độc lập, hãy mở **Start-Web.cmd** trước. Liên kết **Xem Family** cần trung tâm đồng bộ đang chạy. Bản ZIP web chỉ đi kèm các tệp giao diện dùng chung trong thư mục `extension`.
+
+## Mời thành viên trên web
+
+Bấm **Mời thành viên** trên trang quản lý gói. Biểu mẫu mở trong [Gmail Center](http://127.0.0.1:47831/#family-invite) để dùng đúng kết nối với profile chủ nhóm. Tính năng này cần bản đầy đủ và tiện ích 2.8.1. Bạn có thể dùng mà không cần kết nối bot.
+
+Đồng bộ tài khoản chủ nhóm, chọn đúng profile có chỗ trống, nhập email và xác nhận sau khi xem lại. Theo dõi hàng đợi để biết kết quả. Người nhận cần tự chấp nhận lời mời. Nếu kết quả chưa rõ, kiểm tra trên Google trước khi gửi lại. Khi họ đã tham gia, bạn có thể đặt lịch gỡ trong **Quản lý Family**.
 
 ## 2. Ghép bot Telegram
 

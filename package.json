@@ -1,6 +1,6 @@
 {
   "name": "google-ai-family-local-manager",
-  "version": "2.7.0",
+  "version": "2.8.1",
   "private": true,
   "type": "module",
   "description": "Local Google Family dashboard, subscription manager, CSV/JSON import and Telegram reminders",

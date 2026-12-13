@@ -46,6 +46,7 @@ if (!executable) throw new Error('No Chromium browser available for isolated tes
 const running = [];
 const results = [];
 const errors = [];
+const fixtureHtml = process.argv.includes('--fixture-html');
 const trace = [];
 const maximumLoads = { runningJobs: 0, executionSlots: 0, workPages: 0 };
 let hub;
@@ -75,7 +76,9 @@ async function browser(profileName, emails, options = {}) {
     sessions.add(sessionId);
     try {
       await cdp.send('Runtime.enable', {}, sessionId);
-      await cdp.send('Fetch.enable', { patterns: [{ urlPattern: 'https://*', requestStage: 'Request' }] }, sessionId);
+      const patterns = [{ urlPattern: 'https://*', requestStage: 'Request' }];
+      if (fixtureHtml) patterns.push({ urlPattern: hub.origin + '/', resourceType: 'Document', requestStage: 'Request' });
+      await cdp.send('Fetch.enable', { patterns }, sessionId);
     } finally { if (isNew) await cdp.send('Runtime.runIfWaitingForDebugger', {}, sessionId).catch(() => {}); }
   };
   cdp.on('Target.attachedToTarget', params => {
@@ -87,6 +90,21 @@ async function browser(profileName, emails, options = {}) {
     trace.push({ event: 'request', profileName, url: params.request.url, resourceType: params.resourceType });
     const key = `${sessionId}:${params.requestId}`; if (paused.has(key)) return; paused.add(key);
     const url = new URL(params.request.url);
+    // Optional isolated fixture for machines where other software injects scripts
+    // into HTML. Keep the real test hub's headers and all local-resource checks.
+    if (fixtureHtml && url.href === hub.origin + '/') {
+      (async () => {
+        const response = await fetch(hub.origin, { redirect: 'error' });
+        const bytes = Buffer.from(await response.arrayBuffer());
+        assert.equal(response.status, 200);
+        assert.deepEqual(bytes, await readFile(path.join(root, 'hub/public/index.html')));
+        const responseHeaders = Array.from(response.headers, ([name, value]) => ({ name, value }))
+          .filter(header => !['transfer-encoding', 'connection', 'keep-alive'].includes(header.name));
+        await cdp.send('Fetch.fulfillRequest', { requestId: params.requestId, responseCode: 200,
+          responseHeaders, body: bytes.toString('base64') }, sessionId);
+      })().catch(error => errors.push(error.message));
+      return;
+    }
     let html;
     if (url.hostname === 'accounts.google.com' && options.chooserRedirect) {
       cdp.send('Fetch.fulfillRequest', { requestId: params.requestId, responseCode: 302,

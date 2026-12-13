@@ -67,6 +67,7 @@
             <p>Theo dõi gói của chủ nhóm, tra cứu lịch sử thành viên và đặt giờ tự gỡ theo giờ Việt Nam (UTC+7).</p>
           </div>
           <div class="button-group account-view-actions">
+            <button id="family-invite-open" class="btn btn-primary btn-sm" type="button" data-icon="plus">Mời thành viên</button>
             <button id="toggle-family-emails" type="button" class="btn btn-secondary btn-sm" aria-pressed="false" aria-controls="family-plans family-list family-other">Ẩn email</button>
             <a class="btn btn-secondary btn-sm" href="#accounts-section" data-icon="sync">Đến trang đồng bộ</a>
           </div>
@@ -100,6 +101,7 @@
           </div>
           <p id="family-upgrade" class="notice" role="status" hidden>Khởi động lại trung tâm và tải lại tiện ích trong profile chủ nhóm để đồng bộ danh sách Family.</p>
         </div>
+        <div id="invite-feedback" class="notice" role="status" hidden><span id="invite-status"></span> <a href="#jobs-section">Xem hàng đợi</a></div>
         <div id="family-table" class="glass-table-wrap" role="region" aria-label="Các lần tham gia Family" tabindex="0" hidden>
           <table class="glass-table account-table family-table" role="table">
             <thead role="rowgroup"><tr role="row">
@@ -170,6 +172,26 @@
   <dialog id="remove-profile-dialog" class="modal-dialog" aria-labelledby="remove-profile-title"><form id="remove-profile-form"><div class="dialog-heading"><h2 id="remove-profile-title">Xóa profile khỏi trung tâm?</h2><button id="remove-profile-close" class="btn btn-secondary icon-only" type="button" aria-label="Đóng" data-icon="close"></button></div><p id="remove-profile-name" class="remove-profile-name"></p><p class="notice">Chỉ xóa khỏi danh sách quản lý. Không xóa thư mục profile trên máy, không xóa dữ liệu Chrome/Edge và không đăng xuất Gmail.</p><p id="remove-profile-impact" class="muted connector-description fine-print"></p><p class="muted fine-print connector-description">Profile sẽ không hiện lại khi quét. Có thể khôi phục tại “Profile đã xóa”; dữ liệu trung tâm được giữ, không bị xóa vĩnh viễn.</p><p id="remove-profile-error" class="form-error" role="alert"></p><div class="dialog-actions"><button id="remove-profile-cancel" class="btn btn-secondary" type="button">Hủy</button><button id="remove-profile-confirm" class="btn btn-danger" type="submit" data-icon="trash">Xóa khỏi trung tâm</button></div></form></dialog>
   <dialog id="removed-profiles-dialog" class="modal-dialog dialog-wide" aria-labelledby="removed-profiles-title"><form method="dialog"><div class="dialog-heading"><h2 id="removed-profiles-title" class="heading-icon" data-icon="archive">Profile đã xóa khỏi trung tâm</h2><button class="btn btn-secondary icon-only" value="close" aria-label="Đóng" data-icon="close"></button></div><p class="notice">Các profile này vẫn còn nguyên trong trình duyệt. Khôi phục sẽ hiển thị lại profile và dữ liệu đã giữ; không tự chạy lại các lệnh đồng bộ đã dừng.</p><div id="removed-profiles-list" class="removed-profiles-list"></div><div class="dialog-actions"><button class="btn btn-secondary" value="close">Đóng</button></div></form></dialog>
   <dialog id="revoke-dialog" class="modal-dialog" aria-labelledby="revoke-title"><form method="dialog"><div class="dialog-heading"><h2 id="revoke-title" class="heading-icon" data-icon="unplug">Ngắt kết nối profile?</h2><button class="btn btn-secondary icon-only" value="cancel" aria-label="Đóng" data-icon="close"></button></div><p id="revoke-target" class="remove-profile-name"></p><p class="notice">Thu hồi token kết nối với trung tâm. Dữ liệu đã lưu vẫn được giữ, không đăng xuất hoặc thay đổi tài khoản Google. Nếu profile đang kiểm tra, cần hủy lệnh và chờ dọn tab trước.</p><div class="dialog-actions"><button id="revoke-cancel" class="btn btn-secondary" value="cancel">Hủy</button><button class="btn btn-danger" value="confirm" data-icon="unplug">Xác nhận ngắt</button></div></form></dialog>
+  <dialog id="family-invite-dialog" class="modal-dialog" aria-labelledby="invite-heading">
+    <form id="family-invite-form">
+      <div class="dialog-heading"><h2 id="invite-heading">Mời thành viên</h2><button type="button" id="invite-close" class="btn btn-secondary icon-only" aria-label="Đóng" data-icon="close"></button></div>
+      <div id="invite-fields">
+        <label class="field">Người quản lý và profile<select class="admin-select" id="invite-manager" required></select></label>
+        <p id="invite-hint" role="status"></p>
+        <label class="field">Email người nhận<input class="admin-input" type="email" autocomplete="off" spellcheck="false" id="invite-email" required placeholder="member@example.com"></label>
+      </div>
+      <div id="invite-summary" hidden>
+        <div class="notice"><p id="invite-note"></p></div>
+        <dl><dt>Thành viên</dt><dd id="invite-to"></dd><dt>Chủ Family</dt><dd id="invite-owner"></dd><dt>Profile</dt><dd id="invite-profile"></dd></dl>
+      </div>
+      <p id="invite-error" class="form-error" role="alert"></p>
+      <div class="dialog-actions">
+        <button type="button" class="btn btn-secondary" id="invite-back">Hủy</button>
+        <button type="submit" class="btn btn-primary" id="invite-review">Kiểm tra lời mời</button>
+        <button type="button" class="btn btn-primary" id="invite-confirm" hidden>Xác nhận gửi</button>
+      </div>
+    </form>
+  </dialog>
   <dialog id="family-history" class="modal-dialog dialog-wide" aria-labelledby="family-history-heading">
     <form method="dialog">
       <div class="dialog-heading"><h2 id="family-history-heading" class="heading-icon" data-icon="archive">Lịch sử Family</h2><button class="btn btn-secondary icon-only" aria-label="Đóng" data-icon="close"></button></div>

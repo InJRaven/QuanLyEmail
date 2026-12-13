@@ -42,7 +42,9 @@ async function readInput(request, limit) {
   catch { throw new Error('Dữ liệu JSON không hợp lệ.'); }
 }
 
-export async function createWebServer({ port = webPort, directory = path.join(root, 'data'), ...options } = {}) {
+export async function createWebServer({ port = webPort, directory = path.join(root, 'data'), centerPort = 47831, ...options } = {}) {
+  if (!Number.isInteger(centerPort) || centerPort < 1 || centerPort > 65535) throw new Error('Cổng trung tâm không hợp lệ.');
+  const center = 'http://127.0.0.1:' + centerPort + '/';
   const session = randomBytes(32).toString('hex');
   const csrf = randomBytes(32).toString('hex');
   let management, origin, host;
@@ -88,8 +90,21 @@ export async function createWebServer({ port = webPort, directory = path.join(ro
         return send(200, await management.action(route, input));
       }
       if (request.method !== 'GET') return send(405, { error: 'Phương thức không được hỗ trợ.' });
-      if (route === '/center') {
-        response.writeHead(302, { Location: 'http://127.0.0.1:47831/#family-section' });
+      if (route === '/center' || route === '/center/invite') {
+        if (route === '/center/invite') {
+          // Only navigate. The management server cannot enqueue jobs on behalf of the user.
+          const ready = await fetch(center, { redirect: 'error', signal: AbortSignal.timeout(2000) })
+            .then(async res => res.ok && (await res.text()).includes('id="family-invite-dialog"')).catch(() => false);
+          if (!ready) return send(503, [
+            '<!doctype html><html lang="vi"><meta charset="utf-8"><meta name="viewport" content="width=device-width">',
+            '<title>Mời thành viên</title><link rel="stylesheet" href="/theme.css"><link rel="stylesheet" href="/manage.css">',
+            '<main class="wrap"><section class="glass-card intro"><h1>Cần mở Gmail Center 2.8.0</h1>',
+            '<p>Để mời thành viên, hãy chạy <strong>Start-Center.cmd</strong> trong thư mục bản đầy đủ. Nếu bản cũ còn chạy, hãy dừng bản đó trước.</p>',
+            '<p>Trung tâm cũng sẽ tiếp tục các lịch gỡ thành viên đã đặt.</p>',
+            '<p>Tải lại tiện ích trong profile chủ nhóm rồi <a href="/center/invite">thử lại</a>.</p></section></main></html>',
+          ].join(''), 'text/html');
+        }
+        response.writeHead(302, { Location: center + (route === '/center/invite' ? '#family-invite' : '#family-section') });
         response.end(); return;
       }
       if (route === '/health') return send(200, { service: 'gmail-center-plans', version: 1 });

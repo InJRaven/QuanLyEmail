@@ -8,6 +8,7 @@ import { createHub } from '../hub/server.mjs';
 import { analyzeSnapshot } from '../extension/lib/analyzer.js';
 import { isVerifiedFamilyRoster } from '../extension/lib/domain.js';
 import { readyHealth } from './support.js';
+import { inviteFamilyMember } from '../extension/lib/family-invite.js';
 
 const owner = 'owner@example.com';
 const member = 'person@example.com';
@@ -41,6 +42,87 @@ async function setup(store) {
   const schedule = { id: row.id, previousExpiresAt: null, expiresAt: new Date(Date.now() + 60000).toISOString(), confirmed: true };
   return { store, id, secret, sync, schedule };
 }
+
+function immediate(store) {
+  const { id, managerEmail, memberEmail, connectorId, expiresAt, lastSeenAt } = store.state.familyMemberships[0];
+  return { id, managerEmail, memberEmail, connectorId, previousExpiresAt: expiresAt, lastSeenAt, confirm: true };
+}
+
+test('remove now binds target and profile with and without a schedule, then verifies removal before closing membership', async () => {
+  for (const scheduled of [false, true]) {
+    const { store, id, secret, schedule } = await setup();
+    if (scheduled) await store.setFamilySchedule(schedule);
+    const data = immediate(store);
+    for (const invalid of [{ confirm: false }, { memberEmail: owner }, { connectorId: 'wrong' }, { lastSeenAt: null }]) {
+      await assert.rejects(store.removeNow({ ...data, ...invalid }));
+    }
+    const first = await store.removeNow(data);
+    await assert.rejects(store.removeNow(data));
+    await store.cancelJob(first.jobId);
+    assert.equal(store.state.familyMemberships[0].status, scheduled ? 'scheduled' : 'active');
+    assert.equal(store.state.familyMemberships[0].expiresAt, data.previousExpiresAt);
+    await store.removeNow(data);
+    const { job } = await store.poll(id, secret, options);
+    assert.equal(job.immediate, true);
+    const auth = { jobId: job.id, membershipId: data.id, memberEmail: member, email: owner, expiresAt: job.expiresAt, phase: 'preflight' };
+    await assert.rejects(store.authorizeRemoval(id, secret, { ...auth, expiresAt: data.previousExpiresAt }));
+    await store.authorizeRemoval(id, secret, auth);
+    await store.authorizeRemoval(id, secret, { ...auth, phase: 'confirm' });
+    await assert.rejects(store.cancelJob(job.id));
+    await store.report(id, secret, { jobId: job.id, status: 'done', removal: { outcome: 'removed', family: group(owner, []) } });
+    assert.equal(store.state.familyMemberships[0].removedNow, true);
+    assert.equal(store.state.familyMemberships[0].status, 'ended');
+    await assert.rejects(store.removeNow(data));
+  }
+});
+
+test('invitation requires confirmation and cannot send twice, even with a duplicate connector poll', async () => {
+  const { store, id, secret } = await setup();
+  const target = 'new@example.org';
+  const data = { id: store.state.accounts[0].id, memberEmail: target, confirm: true };
+  await assert.rejects(store.inviteMember(data));
+  const client = { health: { ...health, familyInvites: true } };
+  await store.heartbeat(id, secret, client);
+  for (const invalid of [{ confirm: false }, { memberEmail: owner }, { memberEmail: member }, { memberEmail: 'bad' }]) {
+    await assert.rejects(store.inviteMember({ ...data, ...invalid }));
+  }
+  await store.inviteMember(data);
+  await assert.rejects(store.inviteMember(data));
+  const { job } = await store.poll(id, secret, client);
+  const replay = (await store.poll(id, secret, client)).job;
+  const auth = { jobId: job.id, email: owner, memberEmail: target };
+  await assert.rejects(store.authorizeInvite(id, secret, { ...auth, memberEmail: member }));
+  const steps = [];
+  const ops = {
+    inspectAccount: async () => steps.includes('send') ? group(owner, [member, target]) : group(),
+    backgroundPage: async () => ({ id: 42 }), closeWorkTab: async () => {}, wait: async () => {},
+    screen: async (tab, manager, recipient, step) => {
+      assert.equal(manager, owner);
+      assert.equal(recipient, target);
+      steps.push(step);
+      return { recipient, documentId: 'demo' };
+    },
+    authorize: async () => (await store.authorizeInvite(id, secret, auth)).authorized,
+  };
+  assert.equal((await inviteFamilyMember(replay, ops)).outcome, 'review');
+  const invitation = await inviteFamilyMember(job, ops);
+  assert.equal(invitation.outcome, 'sent');
+  assert.deepEqual(steps, ['open','fill','select','check','send']);
+  await assert.rejects(store.authorizeInvite(id, secret, auth));
+  await store.report(id, secret, { jobId: job.id, status: 'done', invitation });
+  assert.equal(store.state.jobs.at(-1).status, 'done');
+  assert.equal(store.state.accounts[0].family.count, 3);
+});
+
+test('expired immediate commands cannot be executed later or restart a previously paused schedule', async () => {
+  const { store, id, secret, schedule } = await setup();
+  await store.setFamilySchedule(schedule);
+  store.state.familyMemberships[0].status = 'review';
+  const { jobId } = await store.removeNow(immediate(store));
+  store.state.jobs.find(j => j.id === jobId).requestUntil = new Date(0).toISOString();
+  assert.equal((await store.poll(id, secret, options)).job, null);
+  assert.equal(store.state.familyMemberships[0].status, 'review');
+});
 
 test('a complete roster requires a unique email for each member and the exact manager, independent of similar names', () => {
   const roster = group(owner, [member, 'second@example.com']).data;

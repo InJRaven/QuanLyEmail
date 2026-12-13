@@ -69,7 +69,7 @@ for (const file of files) {
     assert.equal(new Set(ids).size, ids.length, `${file}: duplicate IDs`);
     for (const match of text.matchAll(/(?:src|href)="([^"]+)"/g)) {
       if (match[1].startsWith('#')) continue;
-      if (file.startsWith(path.join(root, 'hub', 'public')) && ['/', '/center', 'api/export.csv', 'api/export.json', '/api/manage/export.json', '/api/manage/export.csv'].includes(match[1])) continue;
+      if (file.startsWith(path.join(root, 'hub', 'public')) && ['/', '/center', '/center/invite', 'api/export.csv', 'api/export.json', '/api/manage/export.json', '/api/manage/export.csv'].includes(match[1])) continue;
       if (/^\/examples\/subscriptions\.(csv|json)$/.test(match[1])) {
         assert.ok((await stat(path.join(root, match[1]))).isFile());
         continue;

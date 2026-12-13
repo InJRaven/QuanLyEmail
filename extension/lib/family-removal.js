@@ -66,7 +66,8 @@ export function inspectMemberScreen(expectedUrl, manager, target, step, observed
   if (sections.length !== 1 || (!confirming && dialogs.length)) return { waiting: true };
   const section = sections[0];
   const content = text(section);
-  if (section.querySelector('input[type="password"],input[autocomplete="one-time-code"],[aria-busy="true"]')) return { blocked: true };
+  if (section.querySelector('input[type="password"],input[autocomplete="one-time-code"]')) return { blocked: true, reason: 'verification-required' };
+  if (section.querySelector('[aria-busy="true"]')) return { blocked: true };
   const emails = addresses(content);
   if (!emails) return { blocked: true };
   if (!emails.length) return { waiting: true };
@@ -101,6 +102,9 @@ async function screen(tabId, url, manager, target, step, documentId, observedNam
   let detailStatus = 'navigation-mismatch';
   for (let attempt = 0; attempt < attempts; attempt++) {
     const tab = await chrome.tabs.get(tabId);
+    if ([tab.url, tab.pendingUrl].some(value => value?.startsWith('https://accounts.google.com/'))) {
+      throw Object.assign(new Error('Cần xác minh Google.'), { verificationRequired: true });
+    }
     const actual = memberPage(tab.url, manager);
     if (tab.status === 'complete' && !tab.pendingUrl && actual && memberPageKey(actual) === expectedKey) {
       detailStatus = 'email-unreadable';
@@ -109,6 +113,9 @@ async function screen(tabId, url, manager, target, step, documentId, observedNam
         func: inspectMemberScreen, args: observedName ? [url, manager, target, step, observedName] : [url, manager, target, step],
       });
       const frame = results.find(item => item.frameId === 0);
+      if (frame?.result?.reason === 'verification-required') {
+        throw Object.assign(new Error('Cần xác minh Google.'), { verificationRequired: true });
+      }
       if (frame?.result?.reason === 'identity-mismatch') detailStatus = 'identity-mismatch';
       if (!frame?.documentId || !frame.result || frame.result.blocked) break;
       if (!frame.result.waiting) return { ...frame.result, documentId: frame.documentId };
@@ -118,7 +125,7 @@ async function screen(tabId, url, manager, target, step, documentId, observedNam
   throw Object.assign(new Error('Không xác minh được email, quyền quản lý hoặc nút gỡ trên trang chi tiết Google.'), { detailStatus });
 }
 
-export async function enrichMemberEmails(snapshot, managerEmail, { backgroundPage, closeWorkTab }) {
+export async function enrichMemberEmails(snapshot, managerEmail, { backgroundPage, closeWorkTab, onVerification }) {
   const verified = snapshot?.familyCurrentRole === 'manager' && !snapshot.identity?.ambiguous
     && snapshot.identity?.email?.toLowerCase() === managerEmail && snapshot.familyRowsComplete;
   const candidates = (snapshot?.familyRows || []).map(row => {
@@ -141,6 +148,11 @@ export async function enrichMemberEmails(snapshot, managerEmail, { backgroundPag
       row.email = normalizeEmail(detail.email);
       row.detailStatus = 'read';
     } catch (error) {
+      if (tab && onVerification && error.verificationRequired) {
+        await onVerification(tab.id);
+        tab = null;
+        throw Object.assign(error, { handedOff: true });
+      }
       // The name can still be displayed. An unresolved address is never schedulable.
       row.ambiguous = true;
       row.detailStatus = tab ? error.detailStatus || 'email-unreadable' : 'open-failed';
@@ -155,7 +167,7 @@ function confirmedAbsent(result, manager, member) {
       && !result.data.roster.members.some(row => row.email === member && row.status !== 'expired')));
 }
 
-export async function removeDueMember(job, { authorize, backgroundPage, closeWorkTab, inspectAccount, inspectScreen = screen }) {
+export async function removeDueMember(job, { authorize, backgroundPage, closeWorkTab, inspectAccount, inspectScreen = screen, onVerification, checkChallenge }) {
   const review = message => ({ outcome: 'review', message });
   const manager = normalizeEmail(job.email);
   const member = normalizeEmail(job.memberEmail);
@@ -166,6 +178,8 @@ export async function removeDueMember(job, { authorize, backgroundPage, closeWor
   if (confirmedAbsent(before, manager, member)) {
     return { outcome: 'absent', family: before, message: 'Thành viên đã ở ngoài nhóm trước khi gỡ.' };
   }
+  const verification = () => review('Cần xác minh Google. Mở Family trong profile chủ nhóm trên PC, xác minh trực tiếp với Google rồi đồng bộ lại trước khi gỡ tiếp.');
+  if (before?.verificationRequired) return verification();
   if (before?.detectedEmail !== manager || !isVerifiedFamilyRoster(before.data, manager)
     || snapshot?.familyCurrentRole !== 'manager' || !snapshot.familyRowsComplete) {
     return review('Chưa xác nhận được chủ nhóm và danh sách đầy đủ. Hãy đồng bộ lại Family.');
@@ -184,6 +198,14 @@ export async function removeDueMember(job, { authorize, backgroundPage, closeWor
     return review('Không có liên kết chi tiết duy nhất cho email cần gỡ.');
   }
   const tab = await backgroundPage(url);
+  let retained = false;
+  const handoff = async () => {
+    if (onVerification) {
+      await onVerification(tab.id);
+      retained = true;
+    }
+    return verification();
+  };
   try {
     const selection = await inspectScreen(tab.id, url, manager, member, 'select');
     if (!selection.matched || selection.email !== member || !selection.documentId) return review('Chưa đối chiếu được trang thành viên.');
@@ -195,8 +217,13 @@ export async function removeDueMember(job, { authorize, backgroundPage, closeWor
     const result = await inspectScreen(tab.id, url, manager, member, 'confirm', selection.documentId);
     if (!result.matched) return review('Chưa xác nhận được kết quả thao tác.');
     await delay(1200);
-  } finally { await closeWorkTab(tab.id); }
+    if (await checkChallenge?.(tab.id)) return await handoff();
+  } catch (error) {
+    if (error.verificationRequired || await checkChallenge?.(tab.id)) return await handoff();
+    throw error;
+  } finally { if (!retained) await closeWorkTab(tab.id); }
   const after = await inspectAccount(manager, 'family');
+  if (after?.verificationRequired) return verification();
   if (!confirmedAbsent(after, manager, member)) return review('Đã gửi yêu cầu gỡ nhưng chưa xác minh được kết quả. Kiểm tra Family.');
   return { outcome: 'removed', family: after, message: 'Đã gỡ thành viên và kiểm tra lại danh sách Family.' };
 }

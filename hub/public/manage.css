@@ -153,6 +153,7 @@ dialog[aria-busy="true"] { cursor: progress; }
   .masthead .btn { padding-inline: 7px; gap: 5px; }
   .intro .button-group { width: 100%; }
   .intro .button-group .btn { flex: auto; padding-inline: 8px; }
+  .intro .button-group .invite-link { flex-basis: 100%; }
   .metric { padding: 12px; gap: 6px; }
   .metric .ui-icon { width: 15px; height: 15px; }
   #plan-table, #plan-rows { display: block; }

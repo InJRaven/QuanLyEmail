@@ -3,6 +3,8 @@ import { analyzeSnapshot } from './analyzer.js';
 import { collectVisiblePage, collectAccountChooser } from './collector.js';
 import { validMenuSeed } from './menu-capture.js';
 import { enrichMemberEmails, removeDueMember } from './family-removal.js';
+import { keepVerificationTab, verificationState, waitForVerification } from './family-verification.js';
+import { inviteFamilyMember } from './family-invite.js';
 import { isOwnerPlansPage, readOwnerPlans } from './owner-plans.js';
 
 export const HUB_ORIGIN = 'http://127.0.0.1:47831';
@@ -22,11 +24,11 @@ export async function connectorHealth() {
   const entries = await Promise.all(SYNC_ORIGINS.map(async origin => [new URL(origin.replace('*', '')).hostname, await chrome.permissions.contains({ origins: [origin] })]));
   return { version: chrome.runtime.getManifest().version, googleAccess: Object.fromEntries(entries), runner: 'service-worker', pollIntervalSeconds: 30, executionProtocol: 1,
     knownAccountSync: true, activeQueuePolling: true, immediateCommands: true, managedBatchWindows: true, familySchedules: true,
-    paymentsRead: await canReadPayments() };
+    familyInvites: true, paymentsRead: await canReadPayments() };
 }
 
 export async function hubCall(pathname, input = {}, credentials = null, { timeout = 12000, signal } = {}) {
-  if (!['/connector/pair', '/connector/poll', '/connector/heartbeat', '/connector/report', '/connector/release', '/connector/wait', '/connector/authorize-removal'].includes(pathname)) throw new Error('Đường dẫn trung tâm không được phép.');
+  if (!['/connector/pair', '/connector/poll', '/connector/heartbeat', '/connector/report', '/connector/release', '/connector/wait', '/connector/authorize-removal', '/connector/authorize-invite'].includes(pathname)) throw new Error('Đường dẫn trung tâm không được phép.');
   const headers = { 'Content-Type': 'application/json', 'X-Connector-Request': '1' };
   if (credentials) { headers.Authorization = `Bearer ${credentials.secret}`; headers['X-Connector-Id'] = credentials.id; }
   let response;
@@ -232,11 +234,11 @@ export async function waitForPage(tabId, reader, predicate, { timeout = 20000, i
         lastCode = 'PAGE_NOT_READY';
       }
     } else if (currentUrl.startsWith('https://accounts.google.com/') && reader === collectVisiblePage) {
-      throw new Error('Google yêu cầu chọn tài khoản / đăng nhập / xác minh. Mở Google AI hoặc Family trong đúng profile để xử lý rồi đồng bộ lại.');
+      throw Object.assign(new Error('Google yêu cầu chọn tài khoản / đăng nhập / xác minh. Mở Google AI hoặc Family trong đúng profile để xử lý rồi đồng bộ lại.'), { verificationRequired: true });
     } else if (currentUrl.startsWith('https://') && (pageKind(currentUrl) || currentUrl.startsWith('https://accounts.google.com/'))) {
       try {
         last = reader === collectAccountChooser ? await readAccountChooser(tabId) : await inject(tabId, reader);
-        if (last?.state === 'signin-required') throw new Error('Google yêu cầu đăng nhập / xác minh; không đọc hoặc điền biểu mẫu đăng nhập.');
+        if (last?.state === 'signin-required') throw Object.assign(new Error('Google yêu cầu đăng nhập / xác minh; không đọc hoặc điền biểu mẫu đăng nhập.'), { verificationRequired: true });
         if (last?.state === 'unsupported') throw new Error('Google chuyển sang trang không phải bộ chọn tài khoản được hỗ trợ.');
         if (predicate(last)) {
           if (reader !== collectAccountChooser) return last;
@@ -311,9 +313,10 @@ export async function discoverAccounts({ chooserTimeout = 10000, connectorId = '
   return { accounts: [...candidates.values()].slice(0, 100), warnings, complete };
 }
 
-export async function inspectAccount(email, kind, { roleWait = 2500, onFamilySnapshot } = {}) {
+export async function inspectAccount(email, kind, { roleWait = 2500, onFamilySnapshot, onVerification } = {}) {
   email = normalizeEmail(email);
   const tab = await backgroundPage(accountUrl(email, kind));
+  let retained = false;
   let absentSince = null;
   let absentSignature = '';
   let familySeenAt = null;
@@ -362,14 +365,20 @@ export async function inspectAccount(email, kind, { roleWait = 2500, onFamilySna
     let reading = snapshot;
     if (kind === 'family') {
       if (analyzeSnapshot(snapshot).data.role === 'manager') {
-        reading = await enrichMemberEmails(snapshot, email, { backgroundPage, closeWorkTab });
+        reading = await enrichMemberEmails(snapshot, email, { backgroundPage, closeWorkTab, onVerification });
       }
       onFamilySnapshot?.(reading);
     }
     const result = analyzeSnapshot(reading);
     return { detectedEmail: result.detectedEmail, data: result.data, evidence: result.evidence, pageUrl: result.pageUrl, warnings: result.warnings };
-  } catch (error) { return { error: error.message }; }
-  finally { await closeWorkTab(tab.id); }
+  } catch (error) {
+    if (kind === 'family' && onVerification && !error.handedOff &&
+        (error.verificationRequired || await verificationState(tab.id) === 'challenge')) {
+      await onVerification(tab.id);
+      retained = true;
+    }
+    return { error: error.message, ...(retained || error.verificationRequired ? { verificationRequired: true } : {}) };
+  } finally { if (!retained) await closeWorkTab(tab.id); }
 }
 
 export async function runJob(job, credentials, update = () => {}) {
@@ -385,18 +394,58 @@ export async function runJob(job, credentials, update = () => {}) {
       await report({ status: 'done', message: 'Đã mở trang trong đúng profile. Kiểm tra email trên Google nếu dịch vụ bỏ qua gợi ý tài khoản.' }); return;
     }
     if (!await chrome.permissions.contains({ origins: SYNC_ORIGINS })) throw new Error('Profile chưa cấp đủ quyền đồng bộ Google. Mở tab bộ kết nối và bấm Cấp quyền Google.');
-    if (job.kind === 'remove-member') {
-      update('Đang đối chiếu chủ nhóm và email thành viên đến hạn…');
-      const authorize = async phase => {
+    if (job.kind === 'invite-member') {
+      update('Đang đối chiếu chủ nhóm, thành viên và lời mời đang chờ…');
+      const authorize = async () => {
         const { hubConnection, backgroundPaused } = await chrome.storage.local.get(['hubConnection', 'backgroundPaused']);
         if (backgroundPaused || hubConnection?.id !== credentials.id || hubConnection?.secret !== credentials.secret) return false;
+        const result = await hubCall('/connector/authorize-invite', {
+          jobId: job.id, email: job.email, memberEmail: job.memberEmail,
+        }, credentials);
+        return result.authorized === true;
+      };
+      const invitation = await inviteFamilyMember(job, { authorize, backgroundPage, closeWorkTab, inspectAccount });
+      await report({ invitation, message: invitation.message, status: invitation.outcome === 'sent' ? 'done' : 'partial' });
+      return;
+    }
+    if (job.kind === 'remove-member') {
+      update('Đang đối chiếu chủ nhóm và email thành viên đến hạn…');
+      const connected = async () => {
+        const { hubConnection, backgroundPaused } = await chrome.storage.local.get(['hubConnection', 'backgroundPaused']);
+        return !backgroundPaused && hubConnection?.id === credentials.id && hubConnection?.secret === credentials.secret;
+      };
+      const authorize = async phase => {
+        if (!await connected()) return false;
         const result = await hubCall('/connector/authorize-removal', {
           jobId: job.id, membershipId: job.membershipId, email: job.email, memberEmail: job.memberEmail, expiresAt: job.expiresAt, phase,
         }, credentials);
         return result.authorized === true;
       };
-      const removal = await removeDueMember(job, { authorize, backgroundPage, closeWorkTab, inspectAccount });
-      await report({ removal, message: removal.message, status: removal.outcome === 'review' ? 'partial' : 'done' });
+      let heldTab;
+      const onVerification = async id => {
+        await keepVerificationTab(id);
+        heldTab = id;
+      };
+      let removal = await removeDueMember(job, {
+        authorize, backgroundPage, closeWorkTab, onVerification,
+        checkChallenge: async id => {
+          // The confirm click can start a delayed cross-origin navigation.
+          for (let attempt = 0; attempt < 5; attempt++) {
+            const state = await verificationState(id);
+            if (state === 'challenge') return true;
+            if (state === 'closed') return false;
+            if (attempt < 4) await pause(500);
+          }
+          return false;
+        },
+        inspectAccount: (email, kind, options) => inspectAccount(email, kind, { ...options, onVerification }),
+      });
+      if (heldTab != null) {
+        removal = await waitForVerification({ tabId: heldTab, manager: normalizeEmail(job.email),
+          report, inspectAccount, connected });
+      }
+      await report({ removal, message: removal.message,
+        status: ['review', 'verified-check'].includes(removal.outcome) ? 'partial' : 'done' });
       return;
     }
     if (!['discover', 'sync'].includes(job.kind)) throw new Error('Lệnh không được hỗ trợ.');

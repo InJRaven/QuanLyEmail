@@ -1,4 +1,4 @@
-import { LABELS, CONNECTOR_VERSION, FAMILY_MEMBER_DETAIL_LABELS, FAMILY_DETAIL_COUNTS, FAMILY_DETAIL_EVIDENCE_PREFIX, familyEmptySlotSummary, familyRoleHint, filterAccountsByStatus, jobDiscoveryWarning, jobProgress, jobReadStatus, jobStatusLabel, jobWaitReason, maskEmailAddresses, needsAccountSync, queueView, subscriptionChangeLabel, subscriptionOverview, PRODUCT_LABELS, MILESTONE_LABELS, subscriptionMilestone } from './shared/domain.js';
+import { normalizeEmail, isVerifiedFamilyRoster, pageKind, LABELS, CONNECTOR_VERSION, FAMILY_MEMBER_DETAIL_LABELS, FAMILY_DETAIL_COUNTS, FAMILY_DETAIL_EVIDENCE_PREFIX, familyEmptySlotSummary, familyRoleHint, filterAccountsByStatus, jobDiscoveryWarning, jobProgress, jobReadStatus, jobStatusLabel, jobWaitReason, maskEmailAddresses, needsAccountSync, queueView, subscriptionChangeLabel, subscriptionOverview, PRODUCT_LABELS, MILESTONE_LABELS, subscriptionMilestone } from './shared/domain.js';
 import { applyIcons, icon, setButtonContent } from './shared/icons.js';
 
 const $ = selector => document.querySelector(selector);
@@ -60,7 +60,7 @@ async function refresh() {
     $('#connection-error').hidden = false;
     $('#hub-status').classList.add('is-offline');
     $('#hub-status-text').textContent = 'MẤT KẾT NỐI';
-    renderJobs(); renderScheduler();
+    renderJobs(); renderScheduler(); renderInvitation();
   } finally { loading = false; }
 }
 async function queue(input) {
@@ -582,8 +582,14 @@ function familyMemberRow(item) {
     node('div', 'family-role', (item.leftAt ? 'Ghi nhận đã rời ' : 'Gần nhất ') + familyDate(item.leftAt || item.lastSeenAt)));
   const status = accountCell('Trạng thái và hạn gỡ', 'account-result');
   const tone = { active: 'badge-green', scheduled: 'badge-violet', review: 'badge-red', ended: 'badge-neutral' };
-  const label = item.endReason === 'removed' ? 'Đã gỡ theo lịch' : familyStates[item.status];
+  const removal = state.jobs.findLast(job => job.kind === 'remove-member' && job.membershipId === item.id);
+  const waiting = removal?.verificationAt && removal.status === 'running' && item.jobId === removal.id;
+  const checked = removal?.verificationResult && ['review', 'ended'].includes(item.status) && item.message === removal.message;
+  const label = waiting || checked ? jobStatusLabel(removal)
+    : item.status === 'review' && item.message?.startsWith('Cần xác minh Google.') ? 'Cần xác minh Google'
+    : item.endReason === 'removed' ? (item.removedNow ? 'Đã gỡ ngay' : 'Đã gỡ theo lịch') : familyStates[item.status];
   status.append(node('span', 'badge ' + (tone[item.status] || 'badge-amber'), label));
+  if (waiting) status.append(node('p', 'family-role-hint', 'Xác minh trong tab Google đang mở trên máy tính. Gmail Center sẽ tự kiểm tra lại danh sách.'));
   if (item.expiresAt && !item.leftAt) status.append(node('div', 'family-deadline', familyDate(item.expiresAt)));
   if (item.status === 'review') status.append(node('p', 'family-role-hint', familyText(item.message)));
   if (!item.canSchedule && !item.leftAt && ['active', 'scheduled'].includes(item.status)) {
@@ -592,6 +598,13 @@ function familyMemberRow(item) {
   const actions = accountCell('Thao tác', 'account-actions');
   const buttons = node('div', 'row-actions');
   buttons.append(button('Lịch sử', () => viewFamilyHistory(item.memberEmail), 'btn btn-secondary btn-sm', 'archive'));
+  if (!item.leftAt && !item.jobId && state.capabilities?.removeNow) {
+    const remove = button('Gỡ ngay', () => startRemoval(item), 'btn btn-danger btn-sm');
+    remove.dataset.removeNow = item.id;
+    remove.disabled = !item.canSchedule || accountEmailsHidden;
+    remove.title = accountEmailsHidden ? 'Hiện email trước khi gỡ' : item.canSchedule ? 'Xem lại trước khi gỡ' : 'Đồng bộ lại từ profile chủ nhóm';
+    buttons.append(remove);
+  }
   if (item.canSchedule || (item.expiresAt && !item.leftAt && item.status !== 'running')) {
     buttons.append(button(item.expiresAt ? 'Xem lịch gỡ' : 'Đặt lịch gỡ', () => editFamilySchedule(item), 'btn btn-secondary btn-sm', 'clock'));
   }
@@ -699,6 +712,153 @@ function ownerProduct(account, product) {
   return row;
 }
 
+const dialog = $('#family-invite-dialog');
+const managerSelect = $('#invite-manager');
+let draft = null, sending = false, inviteRequested = false, latestAction = '';
+const managers = () => state.accounts.filter(a => a.family?.role === 'manager' && a.family.status === 'member');
+const slots = family => Number.isInteger(family.count) && Number.isInteger(family.pendingCount) ? 6 - family.count - family.pendingCount : null;
+const capacity = family => slots(family) === null ? 'Chưa rõ số chỗ' : slots(family) ? 'Còn ' + slots(family) + ' chỗ' : 'Đã đủ 6/6 chỗ';
+function issueFor(account, removing = false) {
+  if (!account) return managers().length ? 'Chọn chủ nhóm để kiểm tra chỗ trống.' : 'Hãy đồng bộ tài khoản chủ nhóm trước.';
+  const { family, connectorId, email } = account;
+  const connector = state.connectors.find(c => c.id === connectorId);
+  const health = connector?.health;
+  const issues = [];
+  if (!removing && !slots(family)) issues.push(capacity(family) + ' (đã tính lời mời chờ).');
+  if (!hubConnected || !state.capabilities?.familyInvites) issues.push('Khởi động lại trung tâm 2.8.0.');
+  if (!connector?.online) issues.push('Mở profile chủ nhóm.');
+  if (!(removing ? health?.familySchedules : health?.familyInvites) || health.executionProtocol !== 1) issues.push('Tải lại tiện ích 2.8.0 trong profile này.');
+  else if (!health.ready) issues.push('Cấp quyền đồng bộ Google cho tiện ích.');
+  if (account.session !== 'verified' || account.unavailable || account.errors?.family || !family.checkedAt || family.provenance !== 'page-auto'
+    || pageKind(family.pageUrl) !== 'family' || !isVerifiedFamilyRoster(family, email)
+    || (!removing && family.roster.members.some(m => m.status === 'pending' && !m.email))) issues.push('Đồng bộ lại để xác minh các email.');
+  if (state.scheduler?.paused) issues.push('Tiếp tục cấp lượt trong Hàng đợi.');
+  if (state.jobs.some(j => j.connectorId === connectorId && ['running','queued'].includes(j.status))
+    || state.scheduler?.slots?.some(s => s.connectorId === connectorId)) issues.push('Chờ profile hoàn tất lượt hiện tại.');
+  return issues.join(' ');
+}
+function checkDraft() {
+  const account = managers().find(a => a.id === managerSelect.value);
+  let issue = issueFor(account, Boolean(draft?.removal));
+  if (draft && (account?.id !== draft.id || account?.email !== draft.email || account?.connectorId !== draft.connectorId
+    || account?.family.checkedAt !== draft.checkedAt)) issue = 'Nhóm đã thay đổi. Đóng và kiểm tra lại.';
+  if (draft?.removal) {
+    const previous = draft.removal;
+    const row = state.familyMemberships.find(r => r.id === previous.id);
+    if (!row?.canSchedule || row.jobId || row.lastSeenAt !== previous.lastSeenAt || row.expiresAt !== previous.previousExpiresAt
+      || row.memberEmail !== previous.memberEmail || row.managerEmail !== previous.managerEmail || row.connectorId !== previous.connectorId) {
+      issue = 'Lịch hoặc thành viên đã thay đổi. Đóng và kiểm tra lại.';
+    }
+  }
+  $('#invite-hint').textContent = issue || capacity(account.family) + ' sau khi tính cả lời mời đang chờ.';
+  $('#invite-hint').classList.toggle('is-blocked', Boolean(issue));
+  $('#invite-review').disabled = Boolean(issue || sending || draft);
+  $('#invite-confirm').disabled = Boolean(issue || sending || !draft);
+  if (draft) $('#invite-error').textContent = issue;
+  return issue ? null : account;
+}
+function showDraft(account, memberEmail, removal = null) {
+  draft = account ? { id: account.id, email: account.email, connectorId: account.connectorId, checkedAt: account.family.checkedAt, memberEmail, removal } : null;
+  $('#invite-fields').hidden = $('#invite-review').hidden = Boolean(draft);
+  $('#invite-email').disabled = Boolean(draft);
+  $('#invite-summary').hidden = $('#invite-confirm').hidden = !draft;
+  $('#invite-heading').textContent = removal ? 'Gỡ khỏi nhóm Family ngay?' : draft ? 'Kiểm tra lời mời' : 'Mời thành viên';
+  $('#invite-back').textContent = draft && !removal ? 'Chỉnh sửa' : 'Hủy';
+  $('#invite-confirm').textContent = removal ? 'Xác nhận gỡ ngay' : 'Xác nhận gửi';
+  $('#invite-confirm').classList.toggle('danger', Boolean(removal));
+  $('#invite-note').textContent = removal ? 'Thành viên sẽ mất quyền lợi chia sẻ của nhóm. Google có thể gửi email thông báo.'
+    + (removal.previousExpiresAt ? ' Bạn đang yêu cầu gỡ trước lịch đã đặt.' : '') : 'Google sẽ gửi lời mời vào nhóm. Người nhận cần tự chấp nhận.';
+  $('#invite-error').textContent = '';
+  $('#invite-to').textContent = memberEmail || '';
+  $('#invite-owner').textContent = account?.email || '';
+  $('#invite-profile').textContent = account ? profileName(account.connectorId) : '';
+  checkDraft();
+}
+function startRemoval(item) {
+  const account = managers().find(a => a.email === item.managerEmail && a.connectorId === item.connectorId);
+  if (!account) return notify('Cần đồng bộ lại chủ nhóm.', true);
+  openInvitation(account.id, item);
+}
+function openInvitation(accountId, item) {
+  if (accountEmailsHidden) return notify('Bấm Hiện email để xác nhận đúng người nhận.', true);
+  if (sending || dialog.open) return;
+  const accounts = managers();
+  const matches = accounts.filter(a => a.email === $('#family-manager').value);
+  managerSelect.replaceChildren(new Option('Chọn chủ nhóm…',''), ...accounts.map(a => new Option(a.email + ' · ' + capacity(a.family) + ' · ' + profileName(a.connectorId), a.id)));
+  managerSelect.value = accountId || (matches.length === 1 ? matches[0].id : accounts.length === 1 ? accounts[0].id : '');
+  $('#invite-email').value = '';
+  if (item) showDraft(accounts.find(a => a.id === accountId), item.memberEmail, {
+    id: item.id, managerEmail: item.managerEmail, memberEmail: item.memberEmail, connectorId: item.connectorId,
+    previousExpiresAt: item.expiresAt, lastSeenAt: item.lastSeenAt, confirm: true });
+  else showDraft(null);
+  dialog.showModal();
+  $(item ? '#invite-back' : managerSelect.value ? '#invite-email' : '#invite-manager').focus();
+}
+$('#family-invite-open').addEventListener('click', () => openInvitation());
+managerSelect.addEventListener('change', () => showDraft(null));
+$('#invite-close').addEventListener('click', () => { if (!sending) dialog.close(); });
+dialog.addEventListener('cancel', event => { if (sending) event.preventDefault(); });
+dialog.addEventListener('close', () => {
+  draft = null;
+  managerSelect.replaceChildren();
+  for (const id of ['invite-hint','invite-error','invite-to','invite-owner','invite-profile']) $('#' + id).textContent = '';
+  $('#invite-email').value = '';
+});
+$('#invite-back').addEventListener('click', () => {
+  if (sending) return;
+  if (!draft || draft.removal) return dialog.close();
+  showDraft(null);
+  $('#invite-email').focus();
+});
+$('#family-invite-form').addEventListener('submit', event => {
+  event.preventDefault();
+  if (draft || sending || accountEmailsHidden) return;
+  const account = checkDraft();
+  if (!account) return;
+  try {
+    const raw = $('#invite-email').value.trim().toLowerCase();
+    const member = normalizeEmail(raw);
+    if (member !== raw || raw.length > 254 || /\*|\.\.|^\.|\.@/.test(raw)) throw new Error('Email người nhận không hợp lệ.');
+    if (account.family.roster.members.some(m => m.status !== 'expired' && m.email === member)) throw new Error('Email đã tham gia hoặc đang chờ chấp nhận lời mời.');
+    showDraft(account, member);
+    $('#invite-back').focus();
+  } catch (error) { $('#invite-error').textContent = error.message; }
+});
+$('#invite-confirm').addEventListener('click', async () => {
+  if (!draft || sending || accountEmailsHidden || !dialog.open || !checkDraft()) return;
+  const { id, memberEmail, removal } = draft;
+  sending = true;
+  $('#invite-confirm').disabled = $('#invite-back').disabled = $('#invite-close').disabled = true;
+  try {
+    const result = await api(removal ? 'family/remove-now' : 'family/invite', removal || { id, memberEmail, confirm: true });
+    latestAction = result.jobId;
+    dialog.close();
+    notify('Đã xếp yêu cầu. Chờ tiện ích xác nhận kết quả từ Google.');
+    await refresh();
+  } catch (error) {
+    dialog.close();
+    notify(error.message + ' Kiểm tra hàng đợi trước khi thử lại.', true);
+  } finally {
+    sending = false;
+    $('#invite-back').disabled = $('#invite-close').disabled = false;
+  }
+});
+function renderInvitation() {
+  if (dialog.open) {
+    if (accountEmailsHidden) dialog.close();
+    else checkDraft();
+  }
+  if (inviteRequested && hubConnected) { inviteRequested = false; openInvitation(); }
+  const jobs = state.jobs.filter(job => job.kind === 'invite-member' || job.immediate);
+  const job = jobs.find(j => j.id === latestAction) || jobs.at(-1);
+  const feedback = $('#invite-feedback');
+  feedback.hidden = !job;
+  if (!job) return;
+  const status = !hubConnected ? 'Mất kết nối, chưa xác nhận trạng thái mới nhất.' :
+    ['queued','running'].includes(job.status) ? jobStatusLabel(job) : job.message || jobStatusLabel(job);
+  feedback.dataset.result = job.status === 'done' ? 'done' : ['queued','running'].includes(job.status) ? 'pending' : 'review';
+  $('#invite-status').textContent = familyText((job.immediate ? 'Gỡ ngay ' : 'Mời ') + job.memberEmail + ' · Nhóm ' + job.email + ' · ' + status);
+}
 function ownerPlan(account) {
   const { connectorId, email, subscription, payments, errors } = account;
   const connector = state.connectors.find(item => item.id === connectorId);
@@ -714,6 +874,9 @@ function ownerPlan(account) {
   sync.disabled = !connector;
   sync.setAttribute('aria-label', 'Đồng bộ gói và Family · ' + familyText(email));
   actions.append(sync);
+  const invite = button('Mời', () => openInvitation(account.id), 'btn btn-secondary btn-sm', 'plus');
+  invite.dataset.inviteManager = account.id;
+  actions.append(invite);
   if (connector?.health?.version === CONNECTOR_VERSION && state.capabilities?.ownerPlans) {
     for (const [target, label] of [['subscriptions', 'Xem gói Google'], ['payments', 'Google Payments']]) {
       const open = button(label, () => queue({ connectorId, email, kind: 'open', target }), 'btn btn-secondary btn-sm', 'external');
@@ -792,6 +955,7 @@ function renderFamily() {
     if (owner && family?.checkedAt && family.checkedAt >= owner.family.checkedAt && family.role !== 'manager') currentManagers.delete(owner);
   }
   renderOwnerPlans([...currentManagers]);
+  renderInvitation();
   const needsReload = sources.filter(account => {
     const health = state.connectors.find(connector => connector.id === account.connectorId)?.health;
     return health && (!health.familySchedules || health.version !== CONNECTOR_VERSION);
@@ -889,7 +1053,11 @@ $('#family-reset').addEventListener('click', () => {
 $('#toggle-family-emails').addEventListener('click', () => $('#toggle-account-emails').click());
 
 function jobCard({ job, phase, slotOnly = false }) {
+  if (accountEmailsHidden && ['invite-member', 'remove-member'].includes(job.kind)) {
+    job = { ...job, email: familyText(job.email), memberEmail: familyText(job.memberEmail), message: familyText(job.message || '') };
+  }
   const kinds = { sync: 'Đồng bộ AI/Family', discover: 'Chỉ tìm email', open: 'Mở trang', 'remove-member': 'Gỡ khỏi Family · ' + job.memberEmail };
+  kinds['invite-member'] = 'Mời vào Family · ' + job.memberEmail;
   const connector = state.connectors.find(item => item.id === job.connectorId);
   const fresh = hubConnected && !slotOnly && phase === 'running' && !job.stalled && connector?.online;
   const reason = jobWaitReason(job, state.scheduler, connector);
@@ -909,7 +1077,7 @@ function jobCard({ job, phase, slotOnly = false }) {
   const heading = node('div', 'job-header');
   const identity = node('div', 'job-identity');
   const target = job.kind === 'open' ? ` · ${{ one: 'Google AI', family: 'Family', gmail: 'Gmail' }[job.target] || 'Trang Google'}` : '';
-  identity.append(node('h3', 'job-title', profileName(job.connectorId)), node('p', 'job-kind', `${job.lane ? `Luồng ${job.lane} · ` : ''}${slotOnly ? 'Lượt kiểm tra chưa được trả' : kinds[job.kind] || job.kind}${target}${job.email ? ` · ${job.email}` : ''}`));
+  identity.append(node('h3', 'job-title', familyText(profileName(job.connectorId))), node('p', 'job-kind', `${job.lane ? `Luồng ${job.lane} · ` : ''}${slotOnly ? 'Lượt kiểm tra chưa được trả' : kinds[job.kind] || job.kind}${target}${job.email ? ` · ${job.email}` : ''}`));
   const badge = node('span', `badge job-status ${tone}`);
   badge.append(icon(iconName, fresh ? 'is-spinning' : ''), document.createTextNode(label));
   heading.append(identity, badge); card.append(heading);
@@ -959,7 +1127,7 @@ function jobCard({ job, phase, slotOnly = false }) {
   if (['queued', 'running'].includes(job.status) && !job.authorizedAt) {
     const cancel = button('Hủy lệnh', async () => { cancel.disabled = true; try { await api('cancel', { id: job.id }); await refresh(); } finally { cancel.disabled = !hubConnected; } }, 'btn btn-danger btn-sm', 'close');
     cancel.disabled = !hubConnected;
-    cancel.setAttribute('aria-label', `Hủy lệnh ${kinds[job.kind]}: ${profileName(job.connectorId)}`);
+    cancel.setAttribute('aria-label', `Hủy lệnh ${kinds[job.kind]}: ${familyText(profileName(job.connectorId))}`);
     card.append(cancel);
   }
   return card;
@@ -1004,11 +1172,11 @@ $('#toggle-account-emails').addEventListener('click', () => {
   accountEmailsHidden = !accountEmailsHidden;
   try { localStorage.setItem(accountEmailVisibilityKey, String(accountEmailsHidden)); }
   catch { notify('Đã đổi ẩn/hiện email cho trang này. Trình duyệt chặn lưu lựa chọn nên có thể không giữ sau khi tải lại.'); }
-  renderAccounts(); renderFamily();
+  renderAccounts(); renderFamily(); renderJobs();
 });
 window.addEventListener('storage', event => {
   if (event.storageArea === localStorage && (event.key === accountEmailVisibilityKey || event.key === null)) {
-    accountEmailsHidden = event.newValue === 'true'; renderAccounts(); renderFamily();
+    accountEmailsHidden = event.newValue === 'true'; renderAccounts(); renderFamily(); renderJobs();
   }
 });
 for (const selector of ['#remove-account-close', '#remove-account-cancel']) $(selector).addEventListener('click', () => {
@@ -1062,6 +1230,12 @@ $('#profiles-section').dataset.page = 'profiles'; $('#jobs-section').dataset.pag
 const schedulerPanel = $('.scheduler-panel');
 $('#workspace-title').setAttribute('tabindex', '-1');
 function selectNavigation(hash) {
+  if (hash === '#family-invite') {
+    inviteRequested = true;
+    hash = '#family-section';
+    history.replaceState(null, '', hash);
+  } else if (hash !== '#family-section') inviteRequested = false;
+  if (inviteRequested && hubConnected) renderInvitation();
   const route = workspaceRoutes[hash] ? hash : '#overview';
   const page = workspaceRoutes[route];
   document.body.dataset.workspace = page;

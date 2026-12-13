@@ -3,6 +3,8 @@ import path from 'node:path';
 import { randomBytes, randomUUID, createHash, timingSafeEqual } from 'node:crypto';
 import { normalizeEmail, cleanText, subscriptionData, familyData, subscriptionChange, CONNECTOR_VERSION } from '../extension/lib/domain.js';
 import { observeOwnerPlans, setPlanDate } from './owner-plans.mjs';
+import { queueInvite, authorizeInvite, finishInvite, expireRequests, supportsInvites } from './invite.mjs';
+import { removeNow } from './family.mjs';
 import { authorizeRemoval, dueMemberships, finishRemoval, observeFamily, publicMemberships,
   queueRemovals, reconcileRemovals, setSchedule, suspendSchedules } from './family.mjs';
 
@@ -65,6 +67,7 @@ export class HubStore {
         }
       }
       this.state = parsed;
+      expireRequests(this.state, true);
       // Preserve unclaimed requests for offline profiles, but never replay work
       // that a browser may already have performed before the restart.
       for (const job of this.state.jobs) if (job.status === 'running') {
@@ -128,7 +131,7 @@ export class HubStore {
       executionProtocol: health.executionProtocol === 1 ? 1 : 0,
       knownAccountSync: health.knownAccountSync === true, activeQueuePolling: health.activeQueuePolling === true,
       immediateCommands: health.immediateCommands === true, managedBatchWindows: health.managedBatchWindows === true,
-      familySchedules: health.familySchedules === true, paymentsRead: health.paymentsRead === true };
+      familyInvites: health.familyInvites === true, familySchedules: health.familySchedules === true, paymentsRead: health.paymentsRead === true };
   }
 
   isProfileRemoved(inventoryId = '', connectorId = '') {
@@ -185,7 +188,7 @@ export class HubStore {
     return {
       version: 2,
       connectorVersion: CONNECTOR_VERSION,
-      capabilities: { accountRemoval: true, profileLaunch: true, immediateCommands: true, familySchedules: true, ownerPlans: true },
+      capabilities: { accountRemoval: true, profileLaunch: true, immediateCommands: true, familySchedules: true, ownerPlans: true, familyInvites: true, removeNow: true },
       familyMemberships: publicMemberships(this.state, removedConnectorIds),
       scheduler: { maxConcurrentChecks: BATCH_CONCURRENCY, paused: this.state.schedulerPaused,
         slots: this.state.executionSlots.map(slot => ({ ...slot })), queued: this.state.jobs.filter(job => job.status === 'queued').length,
@@ -216,9 +219,19 @@ export class HubStore {
     return this.write(() => setPlanDate(this, input));
   }
 
+  async inviteMember(input) { return this.write(() => queueInvite(this, input, ONLINE_MS)); }
+  async removeNow(input) { return this.write(() => removeNow(this, input, ONLINE_MS)); }
+  async authorizeInvite(id, secret, input) {
+    return this.write(() => {
+      this.connector(id, secret);
+      return authorizeInvite(this, id, input);
+    });
+  }
+
   async queueDueRemovals(now = Date.now()) {
-    if (!dueMemberships(this.state, now).length) return [];
-    return this.write(() => queueRemovals(this, now));
+    const expired = this.state.jobs.some(j => j.requestUntil && j.status === 'queued' && !(Date.parse(j.requestUntil) > now));
+    if (!expired && !dueMemberships(this.state, now).length) return [];
+    return this.write(() => { expireRequests(this.state, false, now); return queueRemovals(this, now); });
   }
 
   async authorizeRemoval(id, secret, input) {
@@ -374,6 +387,7 @@ export class HubStore {
       const connector = this.connector(id, secret);
       connector.lastSeenAt = iso();
       this.recordHealth(connector, input.health);
+      expireRequests(this.state);
       const ownSlot = this.state.executionSlots.find(slot => slot.connectorId === id);
       if (ownSlot && (ownSlot.phase === 'cleanup' || this.state.jobs.find(job => job.id === ownSlot.jobId)?.status !== 'running')) {
         const interruptedJob = this.state.jobs.find(job => job.id === ownSlot.jobId);
@@ -395,6 +409,8 @@ export class HubStore {
         let message = '';
         if (connector.health?.executionProtocol !== 1) {
           waitReason = 'upgrade'; message = `Cần Reload extension v${CONNECTOR_VERSION} để dùng cơ chế một lượt kiểm tra và trả lượt sau khi dọn tab. Không cấp lệnh cho bộ kết nối cũ.`;
+        } else if (job.kind === 'invite-member' && (!input.health || !supportsInvites(connector.health))) {
+          waitReason = 'upgrade'; message = 'Cần tải lại tiện ích và cấp quyền Google để mời thành viên.';
         } else if (job.kind === 'remove-member' && !input.health?.familySchedules) {
           waitReason = 'upgrade'; message = 'Cập nhật và tải lại tiện ích để xử lý lịch gỡ thành viên.';
         } else if (job.batchSync && !connector.health?.managedBatchWindows) {
@@ -419,7 +435,8 @@ export class HubStore {
         job.lane = lane;
         if (job.batchSync) job.launchToken ||= randomBytes(24).toString('hex');
         job.status = 'running'; job.updatedAt = iso();
-        job.message = job.kind === 'remove-member' ? 'Đang kiểm tra lại nhóm và email thành viên đến hạn.'
+        job.message = job.kind === 'invite-member' ? 'Đang kiểm tra người nhận và chỗ trống.'
+          : job.kind === 'remove-member' ? 'Đang kiểm tra lại nhóm và email thành viên cần gỡ.'
           : `Luồng ${lane}: đã nhận lệnh kiểm tra. Tối đa hai profile đồng bộ tất cả chạy song song.`;
         delete job.waitReason;
         this.state.executionSlots.push({ jobId: job.id, connectorId: id, lane, batchSync: job.batchSync === true, phase: 'running', claimedAt: iso() });
@@ -448,7 +465,11 @@ export class HubStore {
       if (this.isProfileRemoved(connector.inventoryId, id)) throw new Error('Profile đã được xóa khỏi trung tâm. Không nhận kết quả đồng bộ.');
       const job = this.state.jobs.find(item => item.id === input.jobId && item.connectorId === id);
       if (!job || job.status !== 'running') throw new Error('Lệnh không còn hoạt động. Không nhận kết quả cũ.');
-      if (job.kind === 'remove-member') return finishRemoval(this.state, job, input);
+      if (job.kind === 'remove-member') {
+        if (input.status === 'running' && input.verificationRequired !== true) throw new Error('Thiếu trạng thái xác minh Google.');
+        return finishRemoval(this.state, job, input);
+      }
+      if (job.kind === 'invite-member') return finishInvite(this.state, job, input);
       if (Array.isArray(input.discoveryWarnings)) job.warnings = input.discoveryWarnings.slice(0, 5).map(warning => cleanText(warning, 350));
       if (typeof input.discoveryComplete === 'boolean') job.discoveryComplete = input.discoveryComplete;
       if (Array.isArray(input.discovered)) {
@@ -650,7 +671,7 @@ export class HubStore {
     return this.write(() => {
       const job = this.state.jobs.find(job => job.id === id);
       if (job && ['queued', 'running'].includes(job.status)) {
-        if (job.authorizedAt) throw new Error('Đã cho phép bước gỡ trên Google. Chờ kiểm tra kết quả.');
+        if (job.authorizedAt) throw new Error('Đã cấp quyền thực hiện trên Google. Chờ kiểm tra kết quả.');
         job.status = 'interrupted'; job.finishedAt = iso(); job.message = 'Đã hủy từ trang trung tâm. Chờ dọn tab trước khi cấp lượt tiếp theo.';
         this.cancelLaunchReservation(job.id);
         const slot = this.state.executionSlots.find(slot => slot.jobId === id);

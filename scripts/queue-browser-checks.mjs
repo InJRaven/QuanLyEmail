@@ -20,6 +20,8 @@ export async function verifyQueueUI({ hub, page, cdp, artifacts, record }) {
     await writeFile(path.join(artifacts, name), Buffer.from(shot.data, 'base64'));
   };
   try {
+    // Exercise both motion preferences even when Windows animations are disabled.
+    await cdp.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'no-preference' }] }, page.sessionId);
     await evaluate(`document.querySelector('.nav-item[href="#jobs-section"]').click()`);
     await mutate(() => {
       hub.store.state.connectors = [

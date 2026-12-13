@@ -475,3 +475,14 @@ body[data-workspace="jobs"] .job-list { max-height: none; }
   .detail-facts dd + dt { margin-top: 9px; }
 }
 @media (prefers-reduced-motion: reduce) { .sidebar { transition: none; } }
+#family-invite-dialog { width: min(510px, 94vw); overflow-wrap: anywhere; }
+#family-invite-dialog .field { display: grid; gap: 8px; margin: 16px 0; min-width: 0; }
+#family-invite-dialog .field > * { max-width: 100%; min-width: 0; }
+#invite-hint, #invite-summary dt { font-size: 12px; color: var(--text-muted); }
+#invite-hint.is-blocked, #invite-feedback[data-result="review"] { color: #ffc56c; }
+#invite-summary dt { margin-top: 12px; }
+#invite-summary dd { font-weight: 600; margin: 3px 0 0; }
+#invite-feedback { margin: 12px 18px; overflow-wrap: anywhere; }
+#invite-feedback a { margin-left: 8px; text-decoration: underline; }
+#invite-feedback[data-result="done"] { color: #62deb6; }
+#invite-confirm.danger { background: #af1321; color: white; }

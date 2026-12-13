@@ -1,7 +1,7 @@
 import { readFile, stat } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
 import path from 'node:path';
-import { LABELS, PRODUCT_LABELS, MILESTONE_LABELS, normalizeEmail, subscriptionMilestone, validPlanDate } from '../extension/lib/domain.js';
+import { LABELS, PRODUCT_LABELS, MILESTONE_LABELS, maskEmailAddresses, normalizeEmail, subscriptionMilestone, validPlanDate } from '../extension/lib/domain.js';
 
 const validProduct = key => typeof key === 'string' && Object.hasOwn(PRODUCT_LABELS, key);
 const validEvent = event => event && Object.hasOwn(MILESTONE_LABELS, event.kind) && validPlanDate(event.date);
@@ -77,21 +77,59 @@ export function familyRecords(state, now = new Date()) {
   return rows;
 }
 
+const verificationMessages = {
+  waiting: '🔐 Google yêu cầu xác minh để gỡ thành viên. Hãy xác minh trực tiếp trong tab Google đang mở trên máy tính. Gmail Center sẽ kiểm tra lại danh sách. Không gửi mật khẩu hoặc mã OTP qua Telegram.',
+  absent: '✅ Đã kiểm tra lại. Thành viên không còn trong nhóm.',
+  present: '⚠️ Đã kiểm tra lại. Thành viên vẫn còn trong nhóm. Hãy kiểm tra tab Google.',
+  unknown: '⚠️ Chưa xác định được thành viên đã rời nhóm hay chưa. Hãy kiểm tra tab Google và đồng bộ lại Family.',
+};
+
+function verificationNotes(jobs) {
+  const notes = [];
+  for (const job of Array.isArray(jobs) ? jobs : []) {
+    if (job?.kind !== 'remove-member' || typeof job.id !== 'string' || !job.id) continue;
+    const started = timestamp(job.verificationAt);
+    if (!started) continue;
+    const waiting = job.status === 'running' && !job.finishedAt && !job.verificationResult;
+    const phase = waiting ? 'waiting' : job.verificationResult;
+    const at = waiting ? started : timestamp(job.finishedAt);
+    if (!waiting && (at < started || !['absent', 'present', 'unknown'].includes(phase))) continue;
+    try {
+      const owner = maskEmailAddresses(normalizeEmail(job.email));
+      const member = maskEmailAddresses(normalizeEmail(job.memberEmail));
+      notes.push({
+        at, until: at + (waiting ? 15 : 60) * 60000,
+        notification: {
+          id: hash(['family-verification', job.id, waiting ? 'waiting' : 'finished'].join('|')),
+          text: verificationMessages[phase] + '\nChủ nhóm · ' + owner + '\nThành viên · ' + member,
+        },
+      });
+    } catch { /* Skip malformed addresses instead of forwarding untrusted job text. */ }
+  }
+  return notes;
+}
+
 export function createFamilySource(directory) {
   const file = path.join(directory, 'hub-state.json');
   let signature;
   let records;
-  return async (now = new Date()) => {
+  let notes;
+  return async (now = new Date(), { telegram = false } = {}) => {
     try {
       const info = await stat(file);
       // Cache the projection only. A full hub backup also contains sensitive
       // connector state that must never be returned by the management API.
       const key = [info.ino, info.mtimeMs, info.size, Math.floor(now.getTime() / 60000)].join('-');
       if (signature !== key) {
-        records = familyRecords(JSON.parse(await readFile(file, 'utf8')), now);
+        const state = JSON.parse(await readFile(file, 'utf8'));
+        records = familyRecords(state, now);
+        notes = verificationNotes(state.jobs);
         signature = key;
       }
-      return { hubStatus: 'connected', records };
+      const data = { hubStatus: 'connected', records };
+      if (telegram) data.notifications = notes.filter(note => note.at <= +now && +now < note.until)
+        .map(note => note.notification);
+      return data;
     } catch (error) {
       return { hubStatus: error.code === 'ENOENT' ? 'empty' : 'error', records: [] };
     }

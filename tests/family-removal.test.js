@@ -50,7 +50,7 @@ function fixture({ before = snapshot(), after = snapshot(false), deny, mismatch,
     },
     async authorize(phase) { calls.push('authorize-' + phase); return phase !== deny; },
   };
-  return { calls, run: job => removeDueMember({ ...due, ...job }, worker) };
+  return { calls, worker, run: job => removeDueMember({ ...due, ...job }, worker) };
 }
 
 test('only the scheduled email is selected, authorized twice, confirmed once and verified absent after removal', async () => {
@@ -59,6 +59,15 @@ test('only the scheduled email is selected, authorized twice, confirmed once and
   assert.equal(result.outcome, 'removed');
   assert.deepEqual(result.family.data.roster.members.map(row => row.email), [manager, other]);
   assert.deepEqual(calls, ['before', 'tab', 'select', 'authorize-preflight', 'open', 'check', 'authorize-confirm', 'confirm', 'close', 'after']);
+});
+
+test('verification after confirmation keeps the tab without retrying or closing it', async () => {
+  const { run, worker, calls } = fixture();
+  worker.checkChallenge = async id => id === 15;
+  worker.onVerification = async id => calls.push('hold-' + id);
+  assert.equal((await run()).outcome, 'review');
+  assert.deepEqual(calls.slice(-3), ['authorize-confirm', 'confirm', 'hold-15']);
+  assert.equal(calls.filter(step => step === 'confirm').length, 1);
 });
 
 test('unclaimed, early, stale or self-targeting jobs do not inspect any account', async () => {
@@ -157,6 +166,22 @@ function mockChrome(t, pageContent) {
   };
   return { tabs, opened, closed, reads };
 }
+
+test('Google verification stops removal before confirmation and does not retry', async t => {
+  const { tabs, closed } = mockChrome(t, () => ({}));
+  const phases = [];
+  const worker = { ...tabs, authorize: async phase => { phases.push(phase); return true; },
+    inspectAccount: async (_, kind, options) => { const s = snapshot(); options.onFamilySnapshot(s); return analyzeSnapshot(s); } };
+  globalThis.chrome.tabs.get = async () => ({ status: 'complete', url: 'https://accounts.google.com/' });
+  const result = await removeDueMember(due, worker);
+  assert.equal(result.outcome, 'review');
+  assert.match(result.message, /Cần xác minh Google/);
+  assert.deepEqual(phases, []);
+  assert.deepEqual(closed, [1]);
+  const prompt = screen('confirm', { prompt: true });
+  assert.equal(prompt.reason, 'verification-required');
+  assert.equal(prompt.clicks, 0);
+});
 
 test('name-only twins resolve through their own detail pages while wrong, failed and missing pages stay unresolved', async t => {
   const { tabs, opened, closed, reads } = mockChrome(t, page => {

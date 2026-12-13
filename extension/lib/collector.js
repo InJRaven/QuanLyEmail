@@ -278,7 +278,7 @@ export async function collectVisiblePage() {
         || [...root.querySelectorAll('[aria-busy="true"], [role="progressbar"]')].some(element => visible(element) && !storageMeter(element))),
     },
     familyCurrentRole,
-    familyRoleDiagnostics: { readerVersion: '2.6.0', reason: roleReason, accountName: identityName.slice(0, 80), managerName: managerRows.length === 1 ? managerRows[0].name.slice(0, 80) : '' },
+    familyRoleDiagnostics: { readerVersion: '2.8.1', reason: roleReason, accountName: identityName.slice(0, 80), managerName: managerRows.length === 1 ? managerRows[0].name.slice(0, 80) : '' },
     familyManagerIsCurrent: familyCurrentRole === 'manager',
     identity: { email: identityEmail, name: identityName, ambiguous: identityEmails.size > 1 || invalidFamilyIdentity },
     capturedAt: new Date().toISOString(),

@@ -48,7 +48,8 @@ export function observeFamily(state, account, removedId = null) {
     if (row.leftAt) continue;
     if (row.managerEmail === managerEmail && !present.has(row.memberEmail)) {
       const removed = row.id === removedId;
-      endMembership(row, at, removed, removed ? 'Đã gỡ theo lịch và kiểm tra lại danh sách.' : 'Lần kiểm tra này xác nhận email đã ở ngoài nhóm.');
+      if (removed && state.jobs.some(job => job.id === row.jobId && job.immediate)) row.removedNow = true;
+      endMembership(row, at, removed, removed ? (row.removedNow ? 'Đã gỡ ngay và kiểm tra lại danh sách.' : 'Đã gỡ theo lịch và kiểm tra lại danh sách.') : 'Lần kiểm tra này xác nhận email đã ở ngoài nhóm.');
     } else if (row.managerEmail !== managerEmail && present.has(row.memberEmail)) {
       endMembership(row, at, false, 'Đã xác nhận email trong nhóm của người quản lý khác.');
     }
@@ -143,6 +144,33 @@ export function dueMemberships(state, now) {
   return due;
 }
 
+export function removeNow(store, input, onlineMs) {
+  const state = store.state;
+  const row = state.familyMemberships.find(item => item.id === input.id);
+  if (!row || input.confirm !== true || input.memberEmail !== row.memberEmail || input.managerEmail !== row.managerEmail
+    || input.connectorId !== row.connectorId || input.previousExpiresAt !== row.expiresAt || input.lastSeenAt !== row.lastSeenAt
+    || row.jobId || !eligible(state, row) || state.schedulerPaused) throw new Error('Không thể xác nhận thành viên. Đồng bộ lại và kiểm tra lịch trước khi gỡ.');
+  const connector = state.connectors.find(c => c.id === row.connectorId);
+  if (!(Date.now() - Date.parse(connector.lastSeenAt) < onlineMs) || connector.health.executionProtocol !== 1
+    || state.executionSlots.some(slot => slot.connectorId === row.connectorId)
+    || state.jobs.some(j => ['queued','running'].includes(j.status) && (j.connectorId === row.connectorId || j.email === row.managerEmail))) {
+    throw new Error('Mở profile chủ nhóm và chờ hoàn tất các lệnh đang chạy.');
+  }
+  const now = Date.now();
+  const at = new Date(now).toISOString();
+  if (state.jobs.some(j => j.membershipId === row.id && j.authorizedAt && !(row.lastSeenAt > (j.finishedAt || j.authorizedAt)))) {
+    throw new Error('Cần đồng bộ lại để xác minh kết quả yêu cầu trước.');
+  }
+  const job = { id: randomUUID(), kind: 'remove-member', immediate: true, previousStatus: row.status, status: 'queued', connectorId: row.connectorId,
+    membershipId: row.id, memberEmail: row.memberEmail, email: row.managerEmail, expiresAt: at, requestUntil: new Date(now + 300000).toISOString(),
+    createdAt: at, updatedAt: at, completed: 0, total: 0, batchSync: false, message: 'Đã yêu cầu gỡ ngay. Chờ đối chiếu lại thành viên trên Google.' };
+  state.jobs.push(job);
+  row.status = 'queued';
+  row.jobId = job.id;
+  record(row, 'remove-now', job.message, at);
+  return { jobId: job.id };
+}
+
 export function queueRemovals(store, now) {
   const notify = [];
   for (const row of dueMemberships(store.state, now)) {
@@ -184,19 +212,28 @@ export function reconcileRemovals(store) {
         if (slot) slot.phase = 'cleanup';
       }
     } else if (job.status === 'running') row.status = 'running';
-    else if (job.status !== 'queued') review(row, job.message || 'Lệnh bị gián đoạn. Cần kiểm tra lại nhóm.');
+    else if (job.status !== 'queued') {
+      if (job.immediate && !job.authorizedAt && !job.verificationAt && job.status === 'interrupted' && eligible(store.state, row)
+        && ((job.previousStatus === 'scheduled' && Date.parse(row.expiresAt) > Date.now()) || (job.previousStatus === 'active' && !row.expiresAt))) {
+        row.jobId = null;
+        row.status = job.previousStatus;
+        record(row, 'cancelled', 'Đã dừng yêu cầu gỡ ngay.' + (row.expiresAt ? ' Giữ lịch gỡ đã đặt.' : ''));
+      } else review(row, job.message || 'Lệnh bị gián đoạn. Cần kiểm tra lại nhóm.');
+    }
+    if (job.verificationAt && job.status === 'interrupted') job.verificationResult = 'unknown';
   }
 }
 
 export function authorizeRemoval(state, id, input) {
   const job = state.jobs.find(item => item.id === input.jobId && item.kind === 'remove-member' && item.connectorId === id);
   const row = state.familyMemberships.find(item => item.id === input.membershipId && item.jobId === input.jobId);
-  if (!job || !row || job.status !== 'running' || row.status !== 'running' || job.authorizedAt || state.schedulerPaused
+  if (!job || !row || job.status !== 'running' || row.status !== 'running' || job.authorizedAt || job.verificationAt || state.schedulerPaused
     || !['preflight', 'confirm'].includes(input.phase) || (input.phase === 'confirm') !== Boolean(job.preflightAt)
     || !state.executionSlots.some(slot => slot.jobId === job.id && slot.connectorId === id && slot.phase === 'running')
     || row.connectorId !== id || job.membershipId !== row.id || input.email !== row.managerEmail || job.email !== row.managerEmail
-    || input.memberEmail !== row.memberEmail || job.memberEmail !== row.memberEmail || input.expiresAt !== row.expiresAt
-    || job.expiresAt !== row.expiresAt || !(Date.parse(row.expiresAt) <= Date.now()) || !eligible(state, row)) {
+    || input.memberEmail !== row.memberEmail || job.memberEmail !== row.memberEmail || input.expiresAt !== job.expiresAt
+    || (job.immediate ? !(Date.parse(job.requestUntil) > Date.now()) : job.expiresAt !== row.expiresAt || !(Date.parse(row.expiresAt) <= Date.now()))
+    || !eligible(state, row)) {
     throw new Error('Lệnh gỡ không còn hợp lệ hoặc đã được xác nhận.');
   }
   if (input.phase === 'preflight') job.preflightAt = new Date().toISOString();
@@ -204,35 +241,62 @@ export function authorizeRemoval(state, id, input) {
   return { authorized: true };
 }
 
+function readRemovalFamily(family, managerEmail, at) {
+  if (!family?.data || family.error || pageKind(family.pageUrl) !== 'family') return null;
+  try {
+    if (normalizeEmail(family.detectedEmail) !== managerEmail) return null;
+    const data = familyData({ ...family.data, checkedAt: at, provenance: 'page-auto', pageUrl: family.pageUrl, evidence: family.evidence });
+    if (data.status === 'none') return family.data.roster?.members?.length ? null : data;
+    return isVerifiedFamilyRoster(data, managerEmail) ? data : null;
+  } catch {
+    // A malformed reading cannot prove absence or overwrite a known roster.
+    return null;
+  }
+}
+
 export function finishRemoval(state, job, input) {
   const row = state.familyMemberships.find(item => item.id === job.membershipId && item.jobId === job.id);
-  if (!row || row.status !== 'running') throw new Error('Lịch gỡ đã thay đổi.');
+  const slot = state.executionSlots.find(item => item.jobId === job.id && item.connectorId === job.connectorId);
+  if (!row || row.status !== 'running' || row.leftAt || slot?.phase !== 'running' || row.connectorId !== job.connectorId
+    || row.managerEmail !== job.email || row.memberEmail !== job.memberEmail) throw new Error('Lịch gỡ đã thay đổi.');
   const { outcome, family } = input.removal || {};
   const at = new Date().toISOString();
-  const removed = outcome === 'removed' && Boolean(job.authorizedAt);
-  const alreadyAbsent = outcome === 'absent' && !job.authorizedAt;
-  let verified = false;
-  if (input.status === 'done' && (removed || alreadyAbsent) && family?.data && !family.error && pageKind(family.pageUrl) === 'family'
-    && normalizeEmail(family.detectedEmail) === row.managerEmail) {
-    const data = familyData({ ...family.data, checkedAt: at, provenance: 'page-auto', pageUrl: family.pageUrl, evidence: family.evidence });
-    const owner = sourceFor(state, row);
-    verified = owner && (data.status === 'none' || (isVerifiedFamilyRoster(data, row.managerEmail)
-      && !data.roster.members.some(person => person.email === row.memberEmail && person.status !== 'expired')));
-    if (verified) {
-      owner.family = data;
-      delete owner.errors.family;
-      observeFamily(state, owner, removed ? row.id : null);
+  if (input.status === 'running' && input.verificationRequired === true) {
+    job.updatedAt = at;
+    job.message = 'Chờ xác minh Google…';
+    if (!job.verificationAt) {
+      job.verificationAt = at;
+      record(row, 'verification', job.message, at);
     }
+    return { accepted: true };
+  }
+  // After a challenge the only permitted operation is a read-only roster check.
+  const checking = Boolean(job.verificationAt);
+  const removed = !checking && outcome === 'removed' && Boolean(job.authorizedAt);
+  const alreadyAbsent = outcome === 'absent' && !job.authorizedAt;
+  const canRead = checking ? outcome === 'verified-check' && input.status === 'partial' : input.status === 'done' && (removed || alreadyAbsent);
+  const owner = sourceFor(state, row);
+  const data = canRead && owner?.session === 'verified' && !owner.removedAt && owner.presentInLastDiscovery !== false
+    ? readRemovalFamily(family, row.managerEmail, at) : null;
+  const target = data?.roster?.members.find(person => person.email === row.memberEmail && person.status !== 'expired');
+  const verified = Boolean(data && !target);
+  const present = checking && target?.status === 'active' && target.role === 'member';
+  if (checking) job.verificationResult = verified ? 'absent' : present ? 'present' : 'unknown';
+  if (verified || present) {
+    owner.family = data;
+    delete owner.errors.family;
+    observeFamily(state, owner, removed ? row.id : null);
   }
   if (!verified) {
-    const message = outcome === 'review' || input.status === 'error' ? cleanText(input.message, 350) : '';
+    const message = present ? 'Thành viên vẫn trong nhóm sau khi xác minh. Hệ thống không tự gỡ lại.'
+      : checking && family ? 'Chưa đối chiếu được danh sách Family với đúng chủ nhóm. Hãy đồng bộ lại để kiểm tra.'
+      : outcome === 'review' || input.status === 'error' || checking ? cleanText(input.message, 350) : '';
     review(row, message || 'Chưa xác minh được kết quả gỡ. Kiểm tra lại Family trước khi đặt lịch mới.');
   }
   job.status = verified ? 'done' : 'partial';
   job.message = row.message;
   job.removalOutcome = verified ? row.endReason : 'review';
   job.updatedAt = job.finishedAt = at;
-  const slot = state.executionSlots.find(item => item.jobId === job.id);
-  if (slot) slot.phase = 'cleanup';
+  slot.phase = 'cleanup';
   return { accepted: true };
 }

@@ -7,6 +7,10 @@ import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { CDP, waitFor } from './cdp.mjs';
 import { createWebServer } from '../hub/web-server.mjs';
+import { createHub } from '../hub/server.mjs';
+import { analyzeSnapshot } from '../extension/lib/analyzer.js';
+import { readyHealth } from '../tests/support.js';
+import { inviteScreen } from '../extension/lib/family-invite.js';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
 const cache = path.join(process.env.LOCALAPPDATA || '', 'ms-playwright');
@@ -40,10 +44,13 @@ async function fake(url, options) {
   return { ok: true, json: async () => ({ ok: true, result }) };
 }
 
-let web, browser, cdp;
+let web, browser, cdp, hub;
 try {
   await writeFile(path.join(directory, 'hub-state.json'), sample);
-  web = await createWebServer({ directory, port: 0, runBot: false, fetchImpl: fake, now: () => new Date(+now) });
+  hub = await createHub({ directory: path.join(directory, 'mock-center'), port: 0,
+    inventoryProvider: async () => [], profileLauncher: async () => { throw new Error('Unexpected profile launch'); } });
+  web = await createWebServer({ directory, port: 0, runBot: false, fetchImpl: fake, now: () => new Date(+now),
+    centerPort: hub.server.address().port });
   browser = spawn(exe, ['--headless=new', '--no-first-run', '--no-default-browser-check', '--disable-sync',
     '--disable-extensions', '--disable-background-networking', '--disable-gpu', '--remote-debugging-port=0',
     '--remote-debugging-address=127.0.0.1', '--user-data-dir=' + profile, 'about:blank'], { windowsHide: true, stdio: 'ignore' });
@@ -148,6 +155,114 @@ try {
   await click('#confirm-action');
   await until("!document.querySelector('#bot-form').hidden");
   assert.equal(await readFile(path.join(directory, 'hub-state.json'), 'utf8'), sample);
+  const store = hub.store;
+  const { id, secret } = await store.pair({ code: store.createPairing({ name: 'Test' }).code, instanceId: crypto.randomUUID() });
+  const health = { ...readyHealth(), familySchedules: true, familyInvites: true };
+  const email = 'team@example.com';
+  const familyRows = [
+    { text: 'Anh Người quản lý gia đình', current: true, role: 'manager' },
+    { text: 'An current@example.com Thành viên', role: 'member' },
+  ];
+  const family = analyzeSnapshot({ url: 'https://myaccount.google.com/family/details', readyState: 'complete',
+    identity: { email }, text: 'Gia đình của bạn trên Google\n' + familyRows.map(row => row.text).join('\n'),
+    familyRows, familyCurrentRole: 'manager', familyRowsComplete: true });
+  await store.enqueue({ connectorId: id });
+  const { job } = await store.poll(id, secret, { health });
+  await store.report(id, secret, { jobId: job.id, discovered: [{ email }], result: { email, family }, status: 'done' });
+  await store.releaseExecution(id, secret, { jobId: job.id, cleaned: true });
+  const link = await run("document.querySelector('.invite-link').href");
+  assert.equal(link, web.origin + '/center/invite');
+  await send('Page.navigate', { url: link });
+  await until("document.querySelector('#family-invite-dialog')?.open");
+  const invites = () => store.state.jobs.filter(item => item.kind === 'invite-member');
+  await fill('#invite-manager', store.state.accounts[0].id);
+  await fill('#invite-email', 'guest@example.org');
+  await click('#invite-review');
+  await until("document.querySelector('#invite-confirm').getClientRects().length");
+  assert.equal(invites().length, 0);
+  await click('#invite-back');
+  await fill('#invite-email', 'guest2@example.org');
+  await click('#invite-review');
+  await until("document.querySelector('#invite-confirm').getClientRects().length");
+  assert.equal(invites().length, 0);
+  await shot('family-invite.png');
+  await size(360);
+  assert.ok(await run("document.querySelector('#family-invite-dialog').getBoundingClientRect().right <= innerWidth"));
+  await click('#invite-confirm');
+  await waitFor(() => invites().length, 'queue confirmed invitation');
+  assert.equal(invites().length, 1);
+  assert.equal(invites()[0].memberEmail, 'guest2@example.org');
+  assert.equal(invites()[0].connectorId, id);
+  assert.equal((await store.poll(id, secret, { health })).job?.kind, 'invite-member');
+  console.log('OK: plans dashboard → invite form → corrected recipient → confirmation → mock connector.');
+  await store.report(id, secret, { jobId: invites()[0].id, status: 'partial', message: 'Kiểm tra giả lập.' });
+  await store.releaseExecution(id, secret, { jobId: invites()[0].id, cleaned: true });
+  await send('Page.reload', { ignoreCache: true });
+  await until("document.querySelector('[data-remove-now]')?.disabled===false");
+  await click('[data-remove-now]');
+  await until("document.querySelector('#invite-confirm').textContent.includes('gỡ ngay')");
+  assert.equal(await run("document.querySelector('#invite-to').textContent"), 'current@example.com');
+  await shot('family-remove-now.png');
+  await click('#invite-back');
+  await until("!document.querySelector('#family-invite-dialog').open");
+  assert.ok(!store.state.jobs.some(j => j.immediate));
+  await run('new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve(true))))');
+  await click('[data-remove-now]');
+  await click('#invite-confirm');
+  await waitFor(() => store.state.jobs.some(j => j.immediate), 'queue immediate removal');
+  assert.equal((await store.poll(id, secret, { health })).job?.memberEmail, 'current@example.com');
+  console.log('OK: cancel then confirm removal at 360px with synthetic data only.');
+  // Exercise the serialized reader on a blank, offline document. A synthetic
+  // location object keeps the fixture isolated from Google and any real user.
+  const blank = await cdp.send('Target.createTarget', { url: 'about:blank' });
+  const fixtureSession = await cdp.attach(blank.targetId);
+  const fixture = (inspect, location) => {
+    const owner = 'owner@example.org', guest = 'guest@example.org';
+    let sends = 0;
+    const add = (parent, tag, name, attrs = {}) => {
+      const el = document.createElement(tag);
+      el.textContent = name;
+      for (const [key, val] of Object.entries(attrs)) el.setAttribute(key, val);
+      parent.append(el);
+      return el;
+    };
+    const account = add(document.body, 'button', 'Profile', { 'aria-label': 'Google Account: ' + owner });
+    const main = add(document.body, 'main', 'Family manager');
+    const start = add(main, 'button', 'Invite family members');
+    start.onclick = () => { main.replaceChildren(); add(main, 'h1', 'Invite family members'); };
+    const step = action => inspect(owner, guest, action);
+    location.pathname = '/family/invite';
+    if (!step('open')?.blocked) throw new Error('Opening invite on form must fail');
+    location.pathname = '/family/details';
+    if (!step('open')?.ok) throw new Error('Cannot open');
+    const input = add(main, 'input', '', { type: 'email' });
+    step('fill');
+    if (input.value !== guest) throw new Error('Wrong input');
+    const option = add(main, 'div', guest, { role: 'option', 'data-email': 'other@example.org' });
+    if (!step('select')?.blocked) throw new Error('Conflicting contact matched');
+    option.dataset.email = guest;
+    option.onclick = () => { input.value = ''; option.remove(); };
+    if (!step('select')?.ok) throw new Error('Cannot select');
+    const sendButton = add(main, 'button', 'Send');
+    sendButton.onclick = () => sends++;
+    const selected = add(main, 'div', guest, { 'data-recipient': guest });
+    if (!step('check')?.ok || sends) throw new Error('Preflight failed');
+    const extra = add(main, 'div', 'Hidden address', { 'data-chip': '2' });
+    step('send');
+    extra.remove();
+    account.setAttribute('aria-label', 'Google Account: other@example.org');
+    step('send');
+    account.setAttribute('aria-label', 'Google Account: ' + owner);
+    selected.dataset.email = 'another@example.org';
+    step('send');
+    if (sends) throw new Error('Unexpected send');
+    selected.dataset.email = guest;
+    step('send');
+    return sends;
+  };
+  const mock = "({origin:'https://myaccount.google.com', pathname:'/family/details'})";
+  assert.equal(await cdp.evaluate(fixtureSession, '(location => (' + fixture + ')(' + inviteScreen + ',location))(' + mock + ')'), 1);
+  console.log('OK: synthetic invite page, wrong address, additional recipients and identity changes blocked.');
   assert.deepEqual(errors, []);
   console.log('OK: isolated browser, Family read-only, CRUD, CSV, masking, 320–1440px, mock Telegram pairing, test, pause and disconnect.');
 } finally {
@@ -159,5 +274,6 @@ try {
     await waitFor(() => browser.exitCode !== null, 'close browser', 2500).catch(() => browser.kill());
   }
   await web?.close();
+  await hub?.close();
   await rm(directory, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
 }

@@ -4,6 +4,24 @@ import { mkdtemp, mkdir, readFile, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { createWebServer } from '../hub/web-server.mjs';
+import { createHub } from '../hub/server.mjs';
+
+test('invitation link only opens the local Family form and never queues a recipient via the URL', async t => {
+  const hub = await createHub({ port: 0, directory: await temp(), inventoryProvider: async () => [] });
+  let web;
+  try {
+    web = await open(t, { centerPort: hub.server.address().port });
+    const url = web.origin + '/center/invite?memberEmail=recipient@example.org';
+    const response = await fetch(url, { redirect: 'manual' });
+    assert.equal(response.status, 302);
+    assert.equal(response.headers.get('location'), hub.origin + '/#family-invite');
+    assert.equal(hub.store.state.jobs.length, 0);
+    assert.equal((await web.submit('/api/family/invite', { confirm: true })).status, 404);
+  } finally { await hub.close(); }
+  const offline = await fetch(web.origin + '/center/invite');
+  assert.equal(offline.status, 503);
+  assert.match(await offline.text(), /Start-Center\.cmd/);
+});
 
 const temp = () => mkdtemp(path.join(os.tmpdir(), 'gmail-center-web-api-'));
 const plan = { owner: 'web@example.com', product: 'youtube-premium', status: 'active', kind: 'renewal', date: '2028-06-18' };

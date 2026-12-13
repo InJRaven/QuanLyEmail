@@ -109,6 +109,7 @@ export async function createHub({ port = 47831, directory = path.join(root, 'dat
         if (url.pathname === '/connector/heartbeat') return json(200, await store.heartbeat(id, secret, input));
         if (url.pathname === '/connector/poll') return json(200, await store.poll(id, secret, input));
         if (url.pathname === '/connector/authorize-removal') return json(200, await store.authorizeRemoval(id, secret, input));
+        if (url.pathname === '/connector/authorize-invite') return json(200, await store.authorizeInvite(id, secret, input));
         if (url.pathname === '/connector/report') return json(200, await store.report(id, secret, input));
         if (url.pathname === '/connector/release') {
           const result = await store.releaseExecution(id, secret, input);
@@ -137,6 +138,16 @@ export async function createHub({ port = 47831, directory = path.join(root, 'dat
         const input = await bodyJson(request);
         if (url.pathname === '/api/pairing') return json(200, store.createPairing(input, inventory));
         if (url.pathname === '/api/family/plan-date') return json(200, await store.setOwnerPlanDate(input));
+        if (url.pathname === '/api/family/invite') {
+          const result = await store.inviteMember(input);
+          signalQueued();
+          return json(200, result);
+        }
+        if (url.pathname === '/api/family/remove-now') {
+          const result = await store.removeNow(input);
+          signalQueued();
+          return json(200, result);
+        }
         if (url.pathname === '/api/family/schedule') {
           const result = await store.setFamilySchedule(input);
           signalQueued();

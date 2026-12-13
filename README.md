@@ -1,4 +1,52 @@
-# Gmail Center v2.7.0 — Quản lý Family, gói đăng ký và thông báo Telegram
+# Gmail Center v2.8.1 — Mời thành viên trên web, quản lý Family và gói đăng ký
+
+## Ghép iPhone bằng mã QR
+
+1. Mở Tailscale trên máy Windows và [cài Tailscale trên iPhone](https://tailscale.com/kb/1020/install-ios). Đăng nhập cùng tài khoản trên cả hai thiết bị, bật kết nối VPN trên iPhone.
+2. Trên PC, mở **Start-Phone.cmd**. Lần đầu cần mạng để cài các thư viện vào `%LOCALAPPDATA%\GmailCenterMobile`. Khi dịch vụ đang chạy, có thể mở [trang QR trên PC](http://127.0.0.1:47834/). Giữ kín mã. Mã dùng một lần trong 5 phút.
+3. Dùng Camera trên iPhone quét mã và mở bằng Safari. Phiên gắn với thiết bị và địa chỉ Tailscale, tối đa 7 ngày và kết thúc khi máy chủ điện thoại dừng. Trên PC, **Ngắt kết nối và đổi mã** sẽ thu hồi phiên điện thoại, ngắt SSH và đổi mật khẩu SSH.
+4. Để thao tác, chạy **Start-Center.cmd** trên PC. Trung tâm sẽ tiếp tục cả lịch gỡ và các lệnh cũ đang chờ. Giữ profile chủ nhóm trực tuyến, tải lại tiện ích 2.8.1 và đồng bộ. Trong Safari bấm **Tải lại**, chọn chủ nhóm, kiểm tra email rồi xác nhận mời hoặc gỡ. Đối chiếu kết quả trong **Yêu cầu gần nhất**.
+5. Sau khi khởi động lại PC, mở lại hai tệp trên. Nếu Safari không kết nối, kiểm tra mạng Tailscale và quyền truy cập giữa hai thiết bị. Cổng 47833 chỉ nghe trên IP Tailscale. Không chuyển tiếp cổng trên router. Luồng Safari dùng mạng riêng Tailscale và không cần ứng dụng SSH.
+
+**SSH tùy chọn** chạy bằng Node.js với tài khoản Windows hiện tại, trên IP Tailscale cổng 2222. Tên người dùng `family`, mật khẩu ngẫu nhiên và dấu vân tay khóa máy chủ nằm trong mục SSH trên trang QR của PC. Dịch vụ chỉ chuyển tiếp cổng tới `127.0.0.1:47831` hoặc `127.0.0.1:47832`, không cấp terminal Windows. Phiên SSH cho phép dùng đầy đủ hai trang quản trị, vì vậy không chia sẻ mật khẩu. Chạy `node mobile/check.mjs` để kiểm thử cục bộ với máy chủ giả. Khóa máy chủ được lưu riêng tại `%LOCALAPPDATA%\GmailCenterMobile\host_ed25519`.
+
+## Khi Google yêu cầu xác minh lúc gỡ thành viên
+
+1. Trước khi chạy lịch gỡ, tải lại tiện ích 2.8.1 trong profile chủ nhóm. Nếu đang dùng cổng điện thoại bản cũ, khởi động lại Start-Phone.cmd và ghép lại iPhone. Kết nối bot theo hướng dẫn bên dưới và giữ web cùng Hub hoạt động.
+2. Khi phát hiện yêu cầu xác minh lúc gỡ từ xa hoặc theo lịch, tiện ích bàn giao tab Google cho bạn. Dashboard báo **Chờ xác minh Google**. Bot đã liên kết và bật thông báo sẽ nhắn qua Telegram, che một phần địa chỉ email.
+3. Trong vòng 10 phút, xác minh trực tiếp trên tab Google ở PC. Nếu Google còn yêu cầu xác nhận gỡ, hãy kiểm tra đúng thành viên và tự quyết định trên trang đó. Không gửi mật khẩu hoặc mã OTP cho bot.
+4. Khi trang rời bước xác minh hoặc khi bạn đóng tab, tiện ích đọc lại danh sách Family của đúng chủ nhóm. Kết quả được báo trên dashboard và qua bot. Nếu thành viên vẫn còn, hết giờ hay thiếu dữ liệu tin cậy, kiểm tra trực tiếp trước khi ra lệnh mới. Hệ thống không tự bấm gỡ lần nữa. Tab bàn giao được giữ lại cho bạn tự đóng.
+
+Trong lúc chờ, giữ PC, trình duyệt và profile hoạt động. Hộp thoại hệ thống hoặc cửa sổ riêng không làm đổi trang có thể không được tiện ích nhận biết.
+
+## Mời thành viên từ dashboard
+
+1. Dùng bản đầy đủ. Khi nâng cấp, giữ nguyên thư mục `data` và chờ lượt đồng bộ trước dọn tab xong. Dừng tiến trình cũ. Trong thư mục dự án, chạy `node .\hub\server.mjs --open`. Trung tâm cũng sẽ tiếp tục xử lý các lịch gỡ và lệnh đang chờ.
+2. Trong đúng profile chủ nhóm, mở `chrome://extensions` hoặc `edge://extensions`, tải lại tiện ích Gmail Center và kiểm tra **2.8.1**. Nếu đang dùng thư mục giải nén mới, chọn đúng thư mục `extension` của bản mới, cấp quyền Google và ghép profile nếu cần.
+3. Mở [Quản lý Family](http://127.0.0.1:47831/#family-section), đồng bộ chủ nhóm để cập nhật danh sách và chỗ trống. Giữ profile trực tuyến. Bấm [Mời thành viên](http://127.0.0.1:47831/#family-invite) hoặc dùng nút cùng tên trên [web quản lý gói](http://127.0.0.1:47832/manage.html).
+4. Chọn tài khoản quản lý và profile. Nhập email người nhận. Kiểm tra lại hai địa chỉ trước khi xác nhận. Mỗi lần xác nhận dành cho một người. Mở biểu mẫu hoặc bấm xem lại chưa gửi lệnh.
+5. Theo dõi kết quả trong hàng đợi. **Đã gửi lời mời** nghĩa là người nhận vẫn cần tự chấp nhận. Nếu chưa xác nhận được kết quả, kiểm tra mục lời mời trên [Google Family](https://g.co/YourFamily) và đồng bộ lại trước khi cân nhắc gửi tiếp. Nếu Google yêu cầu đăng nhập hoặc xác minh, xử lý trong đúng profile.
+
+Lời mời đưa người nhận vào nhóm Family. Các quyền lợi tùy vào dịch vụ đang chia sẻ của nhóm. Cần có chỗ trống sau khi tính cả lời mời đang chờ. Xem [điều kiện Google Family](https://support.google.com/families/answer/6286986?hl=vi) và [điều kiện dùng chung YouTube](https://support.google.com/youtube/answer/7507349?hl=vi). Khi người nhận đã tham gia, đồng bộ lại rồi đặt lịch gỡ riêng nếu cần.
+
+## Gỡ ngay từ dashboard
+
+Trong **Quản lý Family**, tìm thành viên đang ở trong nhóm, bấm **Gỡ ngay**. Kiểm tra địa chỉ người bị gỡ, email chủ nhóm và tên profile rồi bấm **Xác nhận gỡ ngay**. **Hủy** đóng hộp thoại. Nếu đang che địa chỉ, bấm **Hiện email** trước. Gỡ khỏi nhóm ảnh hưởng đến các quyền lợi chia sẻ của cả nhóm Family mà người đó đang hưởng.
+
+Chỉ gửi yêu cầu khi profile chủ nhóm đang trực tuyến và đã đọc được email thành viên. Tiện ích đối chiếu lại nhóm, tài khoản và trang chi tiết trước khi thao tác. Quyền xác nhận gửi hoặc gỡ có hiệu lực tối đa 5 phút. Nếu chưa xác minh được kết quả sau thao tác, đồng bộ lại rồi kiểm tra lịch gỡ cũ trước khi quyết định tiếp. Trong mục **Hàng đợi**, bạn có thể hủy lệnh trước khi tiện ích được cấp quyền thực hiện bước cuối.
+
+## Truy cập từ máy khác qua SSH
+
+1. Trên máy chứa các profile, chạy **Start-Center.cmd** và mở profile quản lý. Khi khởi động trung tâm, lịch đã lưu và các lệnh cũ cũng sẽ tiếp tục chạy.
+2. Trên máy Windows thứ hai có OpenSSH Client, mở PowerShell tại thư mục giải nén. Giữ hai cổng 47831 và 47832 trên máy thứ hai trống. Với dịch vụ của Start-Phone, dùng `.\Open-Remote.ps1 -Destination family@IP-TAILSCALE -Port 2222` và thay IP-TAILSCALE bằng IP hiện trên PC. Nếu dùng máy chủ SSH riêng, thay `tenban@may-chu` bên dưới bằng đích SSH của bạn.
+
+```powershell
+.\Open-Remote.ps1 -Destination tenban@may-chu
+```
+
+3. Sau khi đăng nhập SSH thành công, giữ cửa sổ này mở và truy cập [Quản lý Family](http://127.0.0.1:47831/#family-section) trên máy thứ hai. Nhấn Ctrl+C để đóng đường hầm. Nếu SSH dùng cổng khác, thêm tham số `-Port` và số cổng.
+
+Script chỉ chuyển tiếp hai cổng vào địa chỉ loopback. Script không cài SSH Server, mở tường lửa hay lưu mật khẩu. Chỉ dùng trên thiết bị tin cậy. Không công khai cổng dashboard ra Internet. Luồng mời và gỡ không cần Telegram.
 
 ## Bắt đầu với web quản lý gói
 
@@ -6,7 +54,7 @@
 2. Tạo bot riêng bằng `/newbot` trong [@BotFather](https://t.me/BotFather). Dán token vào [Thông báo Telegram](http://127.0.0.1:47832/manage.html#telegram) → **Kết nối bot** → **Mở Telegram** → **Start**. Gửi `/status` để xem gói. Giữ tiến trình web chạy để nhận tin.
 3. Nếu gói Google thiếu ngày, bấm **Thêm ngày** để theo dõi mốc riêng. Dùng **Nhập CSV / JSON** → **Xem trước** → **Xác nhận nhập** để thêm nhiều gói. Xuất dữ liệu riêng trước khi chuyển máy.
 
-Web có backend riêng ở cổng `47832`. Khi chạy độc lập, web chỉ đọc bản lưu Family, không khởi động lịch gỡ thành viên. Bản đầy đủ còn có Gmail Center ở cổng `47831`. Khi chạy trung tâm, nó sẽ khởi động thêm web nếu web chưa chạy. Bộ kết nối Chrome / Edge vẫn ở **v2.6.0**.
+Web có backend riêng ở cổng `47832`. Khi chạy độc lập, web chỉ đọc bản lưu Family, không khởi động lịch gỡ thành viên. Nút mời mở biểu mẫu trên Gmail Center ở cổng `47831`. Khi chạy trung tâm, nó sẽ khởi động thêm web nếu web chưa chạy. Bộ kết nối Chrome / Edge hiện ở **v2.8.1**.
 
 Xem [hướng dẫn về Telegram, lịch nhắc, định dạng nhập, API và thư mục dữ liệu](WEB.md). Token nằm trong `data\private` và cần được giữ kín. Hai gói ZIP phát hành web và bản đầy đủ đều không chứa thư mục `data`.
 
@@ -366,7 +414,7 @@ Extension trong một profile không thể đọc phiên Google của profile kh
 
 1. Trong đúng Chrome / Edge profile, mở `chrome://extensions` / `edge://extensions`.
 2. Bật **Chế độ dành cho nhà phát triển**.
-3. Bấm **Tải tiện ích đã giải nén / Load unpacked** và chọn thư mục `extension` chứa `manifest.json` trong gói. Nếu tiện ích đã được cài từ chính thư mục này, bấm **Tải lại / Reload**. Phiên bản hiện tại là **2.6.0**, dùng với Chrome hoặc Edge 120 trở lên.
+3. Bấm **Tải tiện ích đã giải nén / Load unpacked** và chọn thư mục `extension` chứa `manifest.json` trong gói. Nếu tiện ích đã được cài từ chính thư mục này, bấm **Tải lại / Reload**. Phiên bản hiện tại là **2.8.1**, dùng với Chrome hoặc Edge 120 trở lên.
 
 4. Ghim **Gmail Center · Bộ kết nối profile** trên thanh công cụ.
 5. Ở trung tâm, trên đúng thẻ profile bấm **Tạo mã kết nối**.
@@ -464,7 +512,7 @@ Quyền `background` hỗ trợ nền khi được trình duyệt cho phép; Chr
 - Tiện ích đọc giao diện Google tiếng Việt / Anh và thao tác trên giao diện Family theo lịch gỡ đã lưu. Tiện ích không dùng API nội bộ hoặc lấy cookie. Khi Google đổi bố cục, khung hoặc nhãn, bạn có thể cần cập nhật tiện ích.
 - Bộ chọn có thể hiển thị tài khoản được ghi nhớ nhưng đã đăng xuất; đó không phải phiên đã xác thực. Nếu chuyển thẳng sang Google One hoặc bộ chọn không đọc được, thử trang menu công khai; nếu cả hai trả empty, dùng **Đọc menu tài khoản đang mở** theo hướng dẫn v2.4.7. Không tự bấm chọn tài khoản, mở menu trong Gmail hoặc cuộn danh sách Google. Không coi email mặc định làm dự phòng là toàn bộ profile.
 - Khi kiểm tra gói/Family, email được xác nhận qua nút Tài khoản Google trên trang, **không tin `authuser`, số thứ tự `/u/0` hoặc email trong danh sách thành viên**.
-- Tiện ích chỉ tự gỡ thành viên khi có lịch bạn đã lưu cho người đó. Tiện ích không tự đăng nhập, nhập mật khẩu, vượt xác minh, mua/hủy gói hoặc thêm thành viên. Nếu Google yêu cầu xác minh, bạn xử lý trực tiếp rồi đồng bộ lại.
+- Tiện ích gửi lời mời hoặc gỡ ngay khi bạn xác nhận thao tác, và gỡ theo lịch đã lưu. Người nhận tự chấp nhận lời mời. Tiện ích không tự đăng nhập, nhập mật khẩu, vượt xác minh hoặc mua/hủy gói. Nếu Google yêu cầu xác minh, bạn xử lý trực tiếp rồi đồng bộ lại.
 - Tên gói trong quảng cáo nâng cấp không phải gói đang dùng. Thấy Google AI Pro không chứng minh trạng thái trả phí/dùng thử/gia hạn. Chưa có nội dung rõ thì để **Chưa xác định**, không suy ra “không có gói”.
 - Tài khoản miễn phí 15 GB được nhận diện theo nhiều tín hiệu của giao diện như mục v2.4 ở trên, không chỉ theo con số dung lượng. Quyền lợi tổ chức / sản phẩm AI riêng hoặc thanh toán bên thứ ba vẫn cần kiểm tra nguồn quản lý tương ứng.
 - “Là thành viên kể từ” không phải ngày hết hạn. Ngày thanh toán/kết thúc giữ nguyên nhãn hiển thị, không tự tính hạn.
@@ -528,17 +576,16 @@ npm.cmd run test:browser
 npm.cmd run package
 ```
 
+- Nếu trình duyệt mặc định không nạp tiện ích thử nghiệm, đặt biến `BROWSER_PATH` trỏ đến tệp chạy Chromium hỗ trợ nạp tiện ích đã giải nén. Nếu phần mềm khác chèn tài nguyên vào trang thử, chạy `npm.cmd run test:browser -- --fixture-html`. Chế độ này đối chiếu HTML từ Hub thử với `hub/public/index.html` rồi đưa nguyên nội dung vào trình duyệt thử. Các kiểm tra tài nguyên ngoài vẫn được giữ nguyên.
 - Unit tests dùng `node:test`: parser/identity, CSV, dữ liệu v1, API, CSRF/token, tài khoản và profile xóa/khôi phục, chống email tự hiện lại khi đồng bộ, cùng email ở nhiều profile, hàng đợi tuần tự/dọn tab, chuyển dữ liệu từng bị RAM chặn sang nhận lệnh bình thường, bố cục miễn phí 15 GB, tránh nhầm mức đã dùng/còn trống, theo dõi thay đổi gói và kiểm tra tab đọc menu (thiếu tab, URL bị ẩn, tab không hỗ trợ, không lộ dữ liệu URL).
 - Browser test dùng hai profile thử nghiệm Chromium đủ quyền và một profile thiếu quyền, **profile thử nghiệm riêng** tại `.\.tmp`. Trang Google giả lập qua request interception; không dùng phiên Google thật. Kiểm tra layout 1920–320px, điều hướng bàn phím/mobile, bộ lọc, che email, xóa/khôi phục, thống kê slot Family, đóng tab kết nối vẫn nhận alarm, đánh thức worker, tuần tự một lượt, pause/resume, kết quả tập trung, không có UI RAM và chuyển từ Pro về miễn phí 15 GB theo bố cục đã gửi. Không bảo đảm mọi biến thể DOM Google thật đều đọc được.
 - Server thử dùng cổng loopback ngẫu nhiên, bản sao extension trỏ cổng test; không dừng/dùng dữ liệu trung tâm thật. Node >=22 cần cho WebSocket của browser test; trung tâm/unit tests Node >=20.
 - Browser test không bảo đảm mọi DOM Google thật được nhận diện và không phải benchmark bộ nhớ. Báo cáo/ảnh ở `.\artifacts`.
 - Chạy `npm.cmd run test:manage` với Node.js 22 và Chromium để thử web trên dữ liệu mẫu và Telegram giả lập. Có thể đặt biến `BROWSER_PATH` tới tệp chạy của Chrome hoặc Edge.
-- Chạy `npm.cmd run package` trong thư mục dự án để tạo ba gói.
+- Chạy `npm.cmd run package` trong thư mục dự án để tạo bản đầy đủ. Chỉ khi cần thêm hai bản riêng mới chạy `npm.cmd run package -- -Separate`.
 
   ```text
-  dist\gmail-center-connector-v2.6.0.zip
-  dist\gmail-center-web-v2.7.0.zip
-  dist\gmail-center-full-v2.7.0.zip
+  dist\gmail-center-full-v2.8.1.zip
   ```
 
   ZIP đầy đủ chứa mã nguồn Hub và tiện ích, `README.md`, script khởi động, script phát triển, kiểm thử, giao diện, font và giấy phép. Hub tạo thư mục `data` khi chạy lần đầu. Dữ liệu cá nhân và profile thử nghiệm nằm ngoài gói phát hành. Giải nén ZIP trước khi cài tiện ích.

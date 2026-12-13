@@ -1,0 +1,63 @@
+import {createRequire} from 'node:module';
+import {once} from 'node:events';
+import path from 'node:path';
+import assert from 'node:assert/strict';
+import {createServer} from 'node:http';
+import {start} from './bridge.mjs';
+const load=createRequire(path.join(process.env.LOCALAPPDATA,'GmailCenterMobile','package.json'));
+const {Client}=load('ssh2');
+const qr=load('qrcode');
+const draw=qr.toDataURL;
+let code, jobs=0;
+qr.toDataURL=(url,opts)=>{code=new URL(url).hash.slice(1);return draw(url,opts);};
+const ip='127.0.0.1';
+const hub=createServer((req,res)=>{
+  if(req.url==='/'){res.setHeader('Set-Cookie','hubSession='+'1'.repeat(64));res.end('test-home');return;}
+  if(req.url==='/api/state') return res.end(JSON.stringify({accounts:[],jobs:[],csrf:'fake'}));
+  if(req.url==='/api/family/invite' && req.headers['x-hub-csrf']==='fake')return res.end(JSON.stringify({jobId:++jobs}));
+  res.writeHead(404);res.end();
+});
+hub.listen(0,ip);await once(hub,'listening');
+const hubPort=hub.address().port;
+const service=await start({network:async()=>({ip,peers:new Map([[ip,'demo']])}),hubPort,adminPort:49034,phonePort:49033,sshPort:24222});
+const {pc,phone}=service;
+const client=new Client();
+try {
+  const html=await (await fetch(pc)).text();
+  assert.ok(code && html.includes('data:image/png'));
+  const headers={origin:phone,'content-type':'application/json'};
+  const post=(route,data)=>fetch(phone+route,{method:'POST',headers,body:JSON.stringify(data)});
+  assert.equal((await fetch(phone+'/state')).status,401);
+  assert.equal((await post('/pair',{code:'bad'})).status,403);
+  const pair=await post('/pair',{code});
+  assert.equal(pair.status,200);
+  assert.equal((await post('/pair',{code})).status,403);
+  headers.cookie=pair.headers.get('set-cookie').split(';')[0];
+  const state=await (await fetch(phone+'/state',{headers})).json();
+  assert.ok(state.csrf);
+  assert.equal((await post('/invite',{confirm:true})).status,403);
+  headers['x-phone-csrf']=state.csrf;
+  assert.equal((await post('/invite',{confirm:false})).status,400);
+  assert.equal((await post('/invite',{confirm:true})).status,200);
+  assert.equal(jobs,1);
+  assert.equal((await post('/api/revoke',{confirm:true})).status,404);
+  console.log('OK: one-time QR, session, CSRF, mock hub.');
+  const password=html.match(/<code>([\w-]{43})<\/code>/)[1];
+  client.connect({host:ip,port:service.sshPort,username:'family',password,readyTimeout:5000});
+  await once(client,'ready');
+  const forward=port=>new Promise((resolve,reject)=>client.forwardOut(ip,50000,ip,port,(e,c)=>e?reject(e):resolve(c)));
+  await assert.rejects(forward(12345));
+  await assert.rejects(new Promise((resolve,reject)=>client.shell((e,c)=>e?reject(e):resolve(c))));
+  const tunnel=await forward(hubPort);
+  let result='';
+  tunnel.on('data',data=>result+=data);
+  tunnel.write('GET / HTTP/1.0\r\nHost: 127.0.0.1\r\n\r\n');
+  await once(tunnel,'end');
+  assert.ok(result.includes('test-home'));
+  console.log('OK: SSH authenticated, forwarding to mock center, shell and other ports rejected.');
+  await fetch(pc+'/revoke',{method:'POST',headers:{origin:pc,'content-type':'application/json'},body:'{}'});
+  assert.equal((await fetch(phone+'/state',{headers})).status,401);
+  console.log('OK: revoked.');
+} finally {
+  client.end();service.close();hub.close();
+}

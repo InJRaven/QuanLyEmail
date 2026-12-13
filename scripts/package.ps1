@@ -1,3 +1,4 @@
+param([switch]$Separate)
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 $root = Split-Path -Parent $PSScriptRoot
@@ -7,14 +8,22 @@ if (-not (Test-Path -LiteralPath (Join-Path $extension 'manifest.json'))) { thro
 New-Item -ItemType Directory -Path $dist -Force | Out-Null
 $version = (Get-Content -LiteralPath (Join-Path $root 'package.json') -Raw | ConvertFrom-Json).version
 $connectorVersion = (Get-Content -LiteralPath (Join-Path $extension 'manifest.json') -Raw | ConvertFrom-Json).version
+$fullArchive = Join-Path $dist ("gmail-center-full-v$version.zip")
+$sources = @('extension', 'hub', 'scripts', 'tests', 'theme-package', 'examples', 'Start-Center.ps1', 'Start-Center.cmd', 'Start-Web.ps1', 'Start-Web.cmd', 'Start-Phone.cmd', 'Open-Remote.ps1', 'package.json', 'README.md', 'WEB.md') | ForEach-Object { Join-Path $root $_ }
+Compress-Archive -Path $sources -DestinationPath $fullArchive -Force
+Add-Type -AssemblyName System.IO.Compression.FileSystem
+Add-Type -AssemblyName System.IO.Compression
+$bundle = [System.IO.Compression.ZipFile]::Open($fullArchive, [System.IO.Compression.ZipArchiveMode]::Update)
+try {
+    foreach ($part in @('bridge.mjs','check.mjs','launch.mjs','phone.js','package.json','package-lock.json')) {
+        [System.IO.Compression.ZipFileExtensions]::CreateEntryFromFile($bundle, (Join-Path $root "mobile/$part"), "mobile/$part") | Out-Null
+    }
+} finally { $bundle.Dispose() }
+Write-Output "Created full application (no data/secrets): $fullArchive"
+if (-not $Separate) { return }
 $archive = Join-Path $dist ("gmail-center-connector-v$connectorVersion.zip")
 Compress-Archive -Path (Join-Path $extension '*') -DestinationPath $archive -Force
 Write-Output "Created: $archive"
-Write-Output 'Extract the ZIP before using Load unpacked in Chrome / Edge.'
-$fullArchive = Join-Path $dist ("gmail-center-full-v$version.zip")
-$sources = @('extension', 'hub', 'scripts', 'tests', 'theme-package', 'examples', 'Start-Center.ps1', 'Start-Web.ps1', 'Start-Web.cmd', 'package.json', 'README.md', 'WEB.md') | ForEach-Object { Join-Path $root $_ }
-Compress-Archive -Path $sources -DestinationPath $fullArchive -Force
-Write-Output "Created full application (no data/secrets): $fullArchive"
 
 # The standalone release contains no connector or scheduler. Use an explicit
 # allowlist so that an installation's imports and bot credentials stay local.

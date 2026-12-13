@@ -13,14 +13,17 @@ export async function createManagement({
 }) {
   await repository.initialize();
   const alerts = await new SubscriptionAlerts(privateDirectory).initialize();
-  async function dataset(at) {
-    const { hubStatus, records } = await family(at);
+  function dataset({ hubStatus, records }) {
     const own = repository.list().map(row => ({ ...row, source: 'import', editable: true, stale: false }));
     return { hubStatus, records: [...records, ...own] };
   }
   const telegram = new TelegramService({
     directory: privateDirectory, fetchImpl, now,
-    getFeed: async at => alerts.feed(await dataset(at), at),
+    getFeed: async at => {
+      const source = await family(at, { telegram: true });
+      const feed = await alerts.feed(dataset(source), at);
+      return { ...feed, notifications: [...(source.notifications || []), ...feed.notifications] };
+    },
   });
   await telegram.initialize();
   if (runBot) telegram.start();
@@ -36,7 +39,7 @@ export async function createManagement({
     ['/api/telegram/disconnect', () => telegram.disconnect()],
   ]);
   return {
-    async state() { return { ...await dataset(now()), telegram: telegram.status() }; },
+    async state() { return { ...dataset(await family(now())), telegram: telegram.status() }; },
     async action(route, input) {
       if (!actions.has(route)) throw Object.assign(new Error('Không tìm thấy thao tác.'), { status: 404 });
       if (!input || typeof input !== 'object' || Array.isArray(input)) throw new Error('Cần một đối tượng JSON.');

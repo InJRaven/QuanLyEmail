@@ -1,5 +1,5 @@
 export const VERSION = 1;
-export const CONNECTOR_VERSION = '2.6.0';
+export const CONNECTOR_VERSION = '2.8.1';
 export const FAMILY_MEMBER_DETAIL_LABELS = Object.freeze({
   'no-link': 'Chưa tìm được liên kết chi tiết trên thẻ thành viên',
   'ambiguous-link': 'Chưa xác định được liên kết chi tiết riêng cho thành viên',
@@ -50,9 +50,18 @@ export function jobDiscoveryWarning(job) {
 }
 
 export function jobStatusLabel(job) {
+  if (job.kind === 'invite-member') {
+    if (job.status === 'running') return 'Đang kiểm tra và mời vào Family';
+    if (job.status === 'done') return 'Đã gửi lời mời Family';
+    if (job.status === 'partial') return 'Cần kiểm tra lời mời trên Google';
+  }
   if (job.kind === 'remove-member') {
+    if (job.status === 'running' && job.verificationAt) return 'Chờ xác minh Google';
+    if (job.verificationResult === 'absent') return 'Đã xác nhận thành viên ở ngoài nhóm';
+    if (job.verificationResult === 'present') return 'Thành viên vẫn trong nhóm';
+    if (job.verificationResult === 'unknown') return 'Chưa xác nhận được kết quả gỡ';
     if (job.status === 'running') return 'Đang đối chiếu và gỡ thành viên';
-    if (job.status === 'done') return job.removalOutcome === 'removed' ? 'Đã gỡ theo lịch' : 'Thành viên đã ở ngoài nhóm';
+    if (job.status === 'done') return job.removalOutcome === 'removed' ? (job.immediate ? 'Đã gỡ ngay' : 'Đã gỡ theo lịch') : 'Thành viên đã ở ngoài nhóm';
     if (job.status === 'partial') return 'Cần kiểm tra Family';
   }
   if (job.status === 'queued') return ({ 'starting-profile': 'Đang mở / chờ profile', 'other-profile': 'Chờ lượt tuần tự', cleanup: 'Chờ dọn tab lượt trước', paused: 'Đang tạm dừng cấp lượt', upgrade: 'Chờ cập nhật extension' })[job.waitReason] || 'Chờ profile nhận lệnh';
