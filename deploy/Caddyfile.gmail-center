@@ -1,0 +1,46 @@
+# Gmail Center behind Cloudflare Tunnel. Used as the Caddyfile by
+# deploy/docker-compose.yml; hostnames come from deploy/.env.
+# cloudflared terminates HTTPS and forwards plain HTTP to caddy:80.
+# The Node servers only accept Host/Origin 127.0.0.1:<port>, so Caddy rewrites them.
+{
+	auto_https off
+	admin off
+}
+
+http://{$CENTER_HOST} {
+	# Extension pairing and worker windows stay on the mini PC only.
+	@local path /connector/* /batch-window/*
+	handle @local {
+		respond 404
+	}
+	handle /manage.html {
+		redir https://{$PLANS_HOST}/manage.html
+	}
+	# Remote control API: keep the browser Origin (chrome-extension://...) for CORS.
+	handle /remote/* {
+		reverse_proxy host.docker.internal:47831 {
+			header_up Host 127.0.0.1:47831
+		}
+	}
+	handle {
+		reverse_proxy host.docker.internal:47831 {
+			header_up Host 127.0.0.1:47831
+			header_up Origin http://127.0.0.1:47831
+		}
+	}
+}
+
+http://{$PLANS_HOST} {
+	handle /center {
+		redir https://{$CENTER_HOST}/#family-section
+	}
+	handle /center/invite {
+		redir https://{$CENTER_HOST}/#family-invite
+	}
+	handle {
+		reverse_proxy host.docker.internal:47832 {
+			header_up Host 127.0.0.1:47832
+			header_up Origin http://127.0.0.1:47832
+		}
+	}
+}

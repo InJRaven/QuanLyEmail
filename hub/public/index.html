@@ -132,6 +132,12 @@
           <div id="jobs" class="job-list"></div>
           <div class="panel-footnote"><span data-icon="info" aria-hidden="true"></span><p>Số tài khoản đã xử lý không phải số đọc thành công. Lệnh chưa đầy đủ / có lỗi vẫn cần xem kết quả từng mục. Không dự đoán thời gian hoặc phần trăm tiến trình.</p></div>
         </section>
+        <section id="remote-section" class="glass-card remote-panel" aria-labelledby="remote-heading">
+          <div class="section-heading"><div class="section-copy"><p class="eyebrow">ĐIỀU KHIỂN TỪ XA</p><h2 id="remote-heading" class="heading-icon" data-icon="link">Khóa điều khiển từ xa</h2><p>Dùng cho extension điều khiển trên máy khác. Khóa chỉ hiện một lần; thu hồi khi không dùng.</p></div></div>
+          <form id="remote-key-form" class="remote-key-form"><label for="remote-key-name">Tên thiết bị</label><input id="remote-key-name" maxlength="60" placeholder="Laptop văn phòng" autocomplete="off" required><button class="btn btn-primary btn-sm" type="submit" data-icon="plus">Tạo khóa</button></form>
+          <div id="remote-key-created" class="notice" role="status" hidden><p>Sao chép khóa này vào extension điều khiển. Khóa sẽ không hiện lại.</p><input id="remote-key-value" class="font-mono" readonly aria-label="Khóa điều khiển vừa tạo"><button id="remote-key-copy" class="btn btn-secondary btn-sm" type="button">Sao chép</button></div>
+          <div id="remote-keys" class="remote-key-list"></div>
+        </section>
         <section id="guide" class="glass-card guide" aria-labelledby="guide-heading">
           <div class="section-heading"><div class="section-copy"><p class="eyebrow">BẮT ĐẦU NHANH</p><h2 id="guide-heading" class="heading-icon" data-icon="help">Kết nối & sử dụng</h2><p>Thiết lập một lần cho từng profile.</p></div></div>
           <div class="guide-content">

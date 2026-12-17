@@ -1,0 +1,15 @@
+{
+  "manifest_version": 3,
+  "name": "Gmail Center · Điều khiển từ xa",
+  "short_name": "GC Remote",
+  "version": "1.0.0",
+  "description": "Xem thành viên Family, mời hoặc gỡ thành viên trên Gmail Center ở máy khác bằng khóa điều khiển.",
+  "minimum_chrome_version": "120",
+  "permissions": ["storage"],
+  "optional_host_permissions": ["https://*/*", "http://127.0.0.1/*"],
+  "action": { "default_title": "Gmail Center · Điều khiển từ xa", "default_popup": "popup.html" },
+  "options_page": "options.html",
+  "content_security_policy": {
+    "extension_pages": "script-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-src 'none'; connect-src https: http://127.0.0.1:47831"
+  }
+}

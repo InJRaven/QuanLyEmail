@@ -15,7 +15,7 @@ const apiError = (error_code, retry_after) => ({
   ok: false, status: error_code, json: async () => ({ ok: false, description: token, error_code, parameters: { retry_after } }),
 });
 
-async function fixture(t) {
+async function fixture(t, extra = {}) {
   const directory = await mkdtemp(path.join(os.tmpdir(), 'gmail-center-telegram-'));
   const x = {
     time: Date.UTC(2027, 10, 5), calls: [], updates: [], messages: [], errors: {},
@@ -24,6 +24,7 @@ async function fixture(t) {
   const options = {
     directory, now: () => new Date(x.time),
     getFeed: async now => { assert.equal(+now, x.time); x.feedCalls++; return x.feed; },
+    ...extra,
     fetchImpl: async (url, options) => {
       const endpoint = new URL(url);
       const method = endpoint.pathname.split('/').at(-1);
@@ -39,6 +40,7 @@ async function fixture(t) {
       else if (method === 'getWebhookInfo') result = { url: x.webhook || '' };
       else if (method === 'getUpdates') result = x.updates.filter(update => update.update_id >= input.offset);
       else if (method === 'sendMessage') { x.messages.push(input); result = { message_id: x.messages.length }; }
+      else if (method === 'answerCallbackQuery') result = true;
       else throw new Error('Unexpected method');
       return { ok: true, json: async () => ({ ok: true, result }) };
     },
@@ -214,4 +216,88 @@ test('invalid Telegram file leaves the main service available and fails closed',
   assert.equal(x.service.status().configured, false);
   assert.match(x.service.status().error, /cấu hình/);
   assert.equal(x.calls.length, 0);
+});
+
+function controlMock() {
+  const member = { id: 'm1', memberEmail: 'kid@example.com', managerEmail: 'owner@example.com', connectorId: 'c1',
+    previousExpiresAt: null, lastSeenAt: '2027-11-01T00:00:00.000Z', canRemove: true };
+  const c = {
+    removed: [], invited: [], jobs: new Map(),
+    view: { owners: [
+      { id: 'a1', email: 'owner@example.com', profile: 'Work', free: 2, issue: '', canInvite: true, members: [member] },
+      { id: 'a2', email: 'second@example.com', profile: 'Home', free: 1, issue: '', canInvite: true, members: [] },
+    ], jobs: [] },
+  };
+  Object.assign(c, {
+    state: async () => c.view,
+    removeNow: async input => { c.removed.push(input); c.jobs.set('j1', { finished: false, status: 'running', message: 'Đang chạy' }); return { jobId: 'j1' }; },
+    invite: async input => { c.invited.push(input); c.jobs.set('j2', { finished: false, status: 'running' }); return { jobId: 'j2' }; },
+    job: async id => c.jobs.get(id) || null,
+  });
+  return c;
+}
+const press = (update_id, data, id = 987654321) => ({ update_id, callback_query: { id: 'q' + update_id, from: { id }, message: { chat: { id } }, data } });
+const buttons = message => message.reply_markup.inline_keyboard.flat().map(button => button.callback_data);
+
+test('Telegram /kick asks for confirmation, sends the exact membership once and reports the finished job', async t => {
+  const control = controlMock();
+  const x = await fixture(t, { control });
+  await x.link();
+  x.updates.push(message(20, '/kick KID@example.com'));
+  await x.tick(1200);
+  const prompt = x.messages.at(-1);
+  assert.match(prompt.text, /Gỡ kid@example\.com khỏi nhóm của owner@example\.com/);
+  const [confirm, cancel] = buttons(prompt);
+  assert.match(confirm, /^c:/);
+  // A stranger pressing the button is ignored; a forged nonce is rejected.
+  x.updates.push(press(21, confirm, 111), press(22, 'c:forged-nonce-value'));
+  await x.tick(1200);
+  assert.match(x.messages.at(-1).text, /không còn hiệu lực/);
+  assert.equal(control.removed.length, 0);
+  x.updates.push(press(23, confirm));
+  await x.tick(1200);
+  assert.deepEqual(control.removed, [{ id: 'm1', memberEmail: 'kid@example.com', managerEmail: 'owner@example.com', connectorId: 'c1',
+    previousExpiresAt: null, lastSeenAt: '2027-11-01T00:00:00.000Z', confirm: true }]);
+  assert.ok(x.calls.some(call => call.method === 'answerCallbackQuery'));
+  x.updates.push(press(24, confirm), press(25, cancel));
+  await x.tick(1200);
+  await x.tick(1200);
+  assert.equal(control.removed.length, 1);
+  control.jobs.set('j1', { finished: true, status: 'done', message: 'Đã xác minh thành viên đã rời nhóm.' });
+  await x.tick(11000);
+  assert.match(x.messages.at(-1).text, /✅ Gỡ kid@example\.com \(owner@example\.com\): Đã xác minh/);
+  await x.tick(11000);
+  assert.equal(x.messages.filter(m => m.text.startsWith('✅ Gỡ')).length, 1);
+});
+
+test('Telegram /invite lets the bound user pick a group; expired buttons and bad input do nothing', async t => {
+  const control = controlMock();
+  const x = await fixture(t, { control });
+  await x.link();
+  x.updates.push(message(30, '/invite not-an-email'), message(31, '/invite new@example.org'));
+  await x.tick(1200);
+  assert.match(x.messages.at(-1).text, /Cú pháp/);
+  await x.tick(1200);
+  const pick = x.messages.at(-1);
+  assert.match(pick.text, /chọn nhóm/);
+  const choices = buttons(pick);
+  assert.equal(choices.length, 3);
+  x.updates.push(press(32, choices[1]));
+  await x.tick(1200);
+  const [confirm] = buttons(x.messages.at(-1));
+  assert.match(x.messages.at(-1).text, /Mời new@example\.org vào nhóm của second@example\.com/);
+  x.updates.push(press(33, confirm));
+  await x.tick(5 * 60_000 + 1000);
+  assert.match(x.messages.at(-1).text, /hết hạn/);
+  assert.equal(control.invited.length, 0);
+  x.updates.push(message(34, '/invite new@example.org'));
+  await x.tick(1200);
+  x.updates.push(press(35, buttons(x.messages.at(-1))[0]));
+  await x.tick(1200);
+  x.updates.push(press(36, buttons(x.messages.at(-1))[0]));
+  await x.tick(1200);
+  assert.deepEqual(control.invited, [{ id: 'a1', memberEmail: 'new@example.org', confirm: true }]);
+  x.updates.push(message(37, '/family'));
+  await x.tick(1200);
+  assert.match(x.messages.at(-1).text, /owner@example\.com · Work · còn 2 chỗ\n  • kid@example\.com/);
 });

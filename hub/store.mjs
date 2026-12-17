@@ -23,7 +23,7 @@ export class HubStore {
     // deadline also permits launching its paired profile when the job is due.
     this.launchRequests = new Set();
     this.profileLaunches = [];
-    this.state = { version: 2, connectors: [], accounts: [], familyMemberships: [], jobs: [], removedProfiles: [], executionSlots: [], schedulerPaused: false };
+    this.state = { version: 2, connectors: [], accounts: [], familyMemberships: [], jobs: [], removedProfiles: [], executionSlots: [], schedulerPaused: false, remoteKeys: [] };
   }
 
   // Compatibility for older local presentation/tests; new scheduling always
@@ -43,6 +43,8 @@ export class HubStore {
       if (parsed.executionSlots !== undefined && !Array.isArray(parsed.executionSlots)) throw new Error('Danh sách lượt kiểm tra không hợp lệ.');
       parsed.executionSlots ||= [];
       parsed.schedulerPaused = parsed.schedulerPaused === true;
+      if (parsed.remoteKeys !== undefined && !Array.isArray(parsed.remoteKeys)) throw new Error('Danh sách khóa điều khiển không hợp lệ.');
+      parsed.remoteKeys ||= [];
       // Remove retired RAM settings and unblock old RAM-only waits without
       // changing account data, job results, pause state or cleanup holds.
       delete parsed.memoryPolicy;
@@ -116,6 +118,41 @@ export class HubStore {
     const actual = Buffer.from(digest(secret));
     const expected = Buffer.from(record?.secretHash || '0'.repeat(64));
     if (!record || !timingSafeEqual(actual, expected)) throw Object.assign(new Error('Bộ kết nối không hợp lệ hoặc đã bị thu hồi.'), { status: 401 });
+    return record;
+  }
+
+  // Remote control keys: shown once, stored as a hash, revocable from the dashboard.
+  async createRemoteKey(input = {}) {
+    const name = cleanText(input.name, 60);
+    if (!name) throw new Error('Đặt tên cho khóa điều khiển.');
+    const secret = 'gcr_' + randomBytes(32).toString('base64url');
+    return this.write(() => {
+      if (this.state.remoteKeys.length >= 20) throw new Error('Đã có 20 khóa. Thu hồi khóa không dùng trước.');
+      const record = { id: randomUUID(), name, hash: digest(secret), createdAt: iso(), lastUsedAt: null };
+      this.state.remoteKeys.push(record);
+      return { id: record.id, name, key: secret };
+    });
+  }
+
+  async revokeRemoteKey(id) {
+    return this.write(() => {
+      const index = this.state.remoteKeys.findIndex(key => key.id === id);
+      if (index < 0) throw new Error('Không tìm thấy khóa điều khiển.');
+      this.state.remoteKeys.splice(index, 1);
+      return { revoked: true };
+    });
+  }
+
+  remoteKey(secret) {
+    const actual = Buffer.from(digest(secret));
+    const record = this.state.remoteKeys.find(key => timingSafeEqual(actual, Buffer.from(key.hash)));
+    if (typeof secret !== 'string' || !secret.startsWith('gcr_') || !record) {
+      throw Object.assign(new Error('Khóa điều khiển không hợp lệ hoặc đã bị thu hồi.'), { status: 401 });
+    }
+    // Record use at most every 10 minutes to avoid a disk write per request.
+    if (!record.lastUsedAt || Date.now() - Date.parse(record.lastUsedAt) > 600000) {
+      this.write(() => { const current = this.state.remoteKeys.find(key => key.id === record.id); if (current) current.lastUsedAt = iso(); }).catch(() => {});
+    }
     return record;
   }
 
@@ -208,6 +245,7 @@ export class HubStore {
       })),
       removedAccounts: this.state.accounts.filter(account => account.removedAt && !removedConnectorIds.has(account.connectorId))
         .map(({ id, email, connectorId, removedAt }) => ({ id, email, connectorId, removedAt })),
+      remoteKeys: this.state.remoteKeys.map(({ hash, ...key }) => ({ ...key })),
     };
   }
 

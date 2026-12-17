@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="vi">
+<head><meta charset="utf-8"><title>Gmail Center · Cài đặt điều khiển từ xa</title><link rel="stylesheet" href="style.css"></head>
+<body class="options">
+  <header>GMAIL CENTER · ĐIỀU KHIỂN TỪ XA</header>
+  <h1>Cài đặt kết nối</h1>
+  <form id="form">
+    <section>
+      <label for="center">Địa chỉ trung tâm</label>
+      <input id="center" placeholder="https://center.example.com" autocomplete="off" required>
+      <label for="key">Khóa điều khiển</label>
+      <input id="key" type="password" placeholder="gcr_…" autocomplete="off" required>
+      <p>Tạo khóa trên dashboard Gmail Center, mục “Khóa điều khiển từ xa”.</p>
+    </section>
+    <section>
+      <h2>Cloudflare Access (tùy chọn)</h2>
+      <p>Điền nếu trung tâm nằm sau Cloudflare Access. Dùng Service Token được thêm vào policy của ứng dụng.</p>
+      <label for="cf-id">CF-Access-Client-Id</label>
+      <input id="cf-id" autocomplete="off">
+      <label for="cf-secret">CF-Access-Client-Secret</label>
+      <input id="cf-secret" type="password" autocomplete="off">
+    </section>
+    <div class="actions"><button class="primary" type="submit">Lưu và kiểm tra</button><button id="clear" type="button">Xóa cấu hình</button></div>
+  </form>
+  <p id="status" role="status"></p>
+  <script type="module" src="options.js"></script>
+</body>
+</html>

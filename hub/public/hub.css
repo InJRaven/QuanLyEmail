@@ -486,3 +486,13 @@ body[data-workspace="jobs"] .job-list { max-height: none; }
 #invite-feedback a { margin-left: 8px; text-decoration: underline; }
 #invite-feedback[data-result="done"] { color: #62deb6; }
 #invite-confirm.danger { background: #af1321; color: white; }
+
+/* Remote control keys */
+.remote-key-form, #remote-key-created { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 14px 24px 0; }
+.remote-key-form input, #remote-key-value { flex: 1 1 240px; min-width: 0; }
+#remote-key-created { margin: 12px 24px 0; padding: 12px; }
+#remote-key-created p { flex-basis: 100%; margin: 0; }
+.remote-key-list { display: grid; gap: 8px; padding: 14px 24px 22px; }
+.remote-key-row { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 10px 12px; border: 1px solid var(--border-subtle); border-radius: 10px; }
+.remote-key-row strong { flex: 0 1 auto; }
+.remote-key-meta { flex: 1 1 200px; color: var(--text-muted); font-size: 12px; }

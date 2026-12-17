@@ -10,6 +10,7 @@ import { ProfileLaunchRunner, launchBrowserProfile } from './profile-launcher.mj
 import { CommandSignals } from './command-signals.mjs';
 import { startWeb, managementUrl } from './web-server.mjs';
 import { exportCsv } from '../extension/lib/domain.js';
+import { remoteView, remoteJob } from './remote-view.mjs';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
 const extensionOrigin = /^chrome-extension:\/\/[a-p]{32}$/;
@@ -65,16 +66,39 @@ export async function createHub({ port = 47831, directory = path.join(root, 'dat
       }
       const fromExtension = extensionOrigin.test(String(request.headers.origin || ''));
       const connectorRoute = url.pathname.startsWith('/connector/');
-      if (connectorRoute && fromExtension) {
+      const remoteRoute = url.pathname.startsWith('/remote/');
+      if ((connectorRoute || remoteRoute) && fromExtension) {
         response.setHeader('Access-Control-Allow-Origin', request.headers.origin);
         response.setHeader('Vary', 'Origin');
-        response.setHeader('Access-Control-Allow-Methods', 'POST, OPTIONS');
-        response.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization, X-Connector-Id, X-Connector-Request');
+        response.setHeader('Access-Control-Allow-Methods', remoteRoute ? 'GET, POST, OPTIONS' : 'POST, OPTIONS');
+        response.setHeader('Access-Control-Allow-Headers', remoteRoute ? 'Content-Type, Authorization, CF-Access-Client-Id, CF-Access-Client-Secret'
+          : 'Content-Type, Authorization, X-Connector-Id, X-Connector-Request');
         response.setHeader('Access-Control-Allow-Private-Network', 'true');
       }
       if (request.method === 'OPTIONS') {
-        if (!connectorRoute || !fromExtension) return json(403, { error: 'Nguồn không được phép.' });
+        if (!(connectorRoute || remoteRoute) || !fromExtension) return json(403, { error: 'Nguồn không được phép.' });
         response.writeHead(204); response.end(); return;
+      }
+
+      if (remoteRoute) {
+        // Remote controller: a revocable bearer key; web pages cannot call it.
+        if (request.headers.origin && !fromExtension) return json(403, { error: 'Chỉ extension điều khiển hoặc ứng dụng có khóa mới được gọi.' });
+        const key = 'remote:' + request.socket.remoteAddress;
+        const recent = (attempts.get(key) || []).filter(time => Date.now() - time < 60000);
+        if (recent.length >= 12) return json(429, { error: 'Sai khóa quá nhiều lần. Đợi một phút rồi thử lại.' });
+        try { store.remoteKey(String(request.headers.authorization || '').replace(/^Bearer /, '')); }
+        catch (error) { attempts.set(key, [...recent, Date.now()]); throw error; }
+        if (request.method === 'GET' && url.pathname === '/remote/state') return json(200, remoteView(store.publicState(inventory)));
+        if (request.method === 'GET' && url.pathname === '/remote/job') {
+          const job = store.state.jobs.find(item => item.id === url.searchParams.get('id'));
+          return job ? json(200, remoteJob(job)) : json(404, { error: 'Không tìm thấy yêu cầu.' });
+        }
+        if (request.method !== 'POST') return json(404, { error: 'Không có endpoint này.' });
+        const input = await bodyJson(request);
+        if (!input || input.confirm !== true) throw new Error('Cần xác nhận thao tác.');
+        if (url.pathname === '/remote/invite') { const result = await store.inviteMember(input); signalQueued(); return json(200, result); }
+        if (url.pathname === '/remote/remove-now') { const result = await store.removeNow(input); signalQueued(); return json(200, result); }
+        return json(404, { error: 'Không có endpoint này.' });
       }
 
       if (connectorRoute) {
@@ -137,6 +161,8 @@ export async function createHub({ port = 47831, directory = path.join(root, 'dat
         if (request.method !== 'POST' || request.headers.origin !== origin || !sameSecret(request.headers['x-hub-csrf'], csrf)) return json(403, { error: 'Yêu cầu thiếu xác nhận nguồn / CSRF.' });
         const input = await bodyJson(request);
         if (url.pathname === '/api/pairing') return json(200, store.createPairing(input, inventory));
+        if (url.pathname === '/api/remote-keys/create') return json(200, await store.createRemoteKey(input));
+        if (url.pathname === '/api/remote-keys/revoke') return json(200, await store.revokeRemoteKey(input.id));
         if (url.pathname === '/api/family/plan-date') return json(200, await store.setOwnerPlanDate(input));
         if (url.pathname === '/api/family/invite') {
           const result = await store.inviteMember(input);

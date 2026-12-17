@@ -9,7 +9,7 @@ New-Item -ItemType Directory -Path $dist -Force | Out-Null
 $version = (Get-Content -LiteralPath (Join-Path $root 'package.json') -Raw | ConvertFrom-Json).version
 $connectorVersion = (Get-Content -LiteralPath (Join-Path $extension 'manifest.json') -Raw | ConvertFrom-Json).version
 $fullArchive = Join-Path $dist ("gmail-center-full-v$version.zip")
-$sources = @('extension', 'hub', 'scripts', 'tests', 'theme-package', 'examples', 'Start-Center.ps1', 'Start-Center.cmd', 'Start-Web.ps1', 'Start-Web.cmd', 'Start-Phone.cmd', 'Open-Remote.ps1', 'package.json', 'README.md', 'WEB.md') | ForEach-Object { Join-Path $root $_ }
+$sources = @('extension', 'hub', 'scripts', 'tests', 'theme-package', 'examples', 'Start-Center.ps1', 'Start-Center.cmd', 'Start-Web.ps1', 'Start-Web.cmd', 'Start-Phone.cmd', 'Open-Remote.ps1', 'remote-extension', 'deploy', 'Start-MiniPC.ps1', 'package.json', 'README.md', 'WEB.md') | ForEach-Object { Join-Path $root $_ }
 Compress-Archive -Path $sources -DestinationPath $fullArchive -Force
 Add-Type -AssemblyName System.IO.Compression.FileSystem
 Add-Type -AssemblyName System.IO.Compression
@@ -24,6 +24,11 @@ if (-not $Separate) { return }
 $archive = Join-Path $dist ("gmail-center-connector-v$connectorVersion.zip")
 Compress-Archive -Path (Join-Path $extension '*') -DestinationPath $archive -Force
 Write-Output "Created: $archive"
+$remote = Join-Path $root 'remote-extension'
+$remoteVersion = (Get-Content -LiteralPath (Join-Path $remote 'manifest.json') -Raw | ConvertFrom-Json).version
+$remoteArchive = Join-Path $dist ("gmail-center-remote-v$remoteVersion.zip")
+Compress-Archive -Path (Join-Path $remote '*') -DestinationPath $remoteArchive -Force
+Write-Output "Created remote control extension: $remoteArchive"
 
 # The standalone release contains no connector or scheduler. Use an explicit
 # allowlist so that an installation's imports and bot credentials stay local.

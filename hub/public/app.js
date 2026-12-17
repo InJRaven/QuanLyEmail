@@ -1156,7 +1156,37 @@ function renderJobs() {
   $('#jobs').replaceChildren(...groups);
   if (!groups.length) $('#jobs').append(node('p', 'job-empty', 'Chưa có lệnh đồng bộ.'));
 }
-function render() { renderStats(); renderProfiles(); renderAccounts(); renderFamily(); renderJobs(); renderScheduler(); }
+function renderRemoteKeys() {
+  const keys = state.remoteKeys || [];
+  const when = value => value ? new Date(value).toLocaleString('vi-VN') : 'chưa dùng';
+  $('#remote-keys').replaceChildren(...keys.map(key => {
+    const row = node('div', 'remote-key-row');
+    row.append(node('strong', '', key.name), node('span', 'remote-key-meta', `Tạo ${when(key.createdAt)} · Dùng gần nhất ${when(key.lastUsedAt)}`));
+    const revoke = node('button', 'btn btn-secondary btn-sm', 'Thu hồi');
+    revoke.type = 'button';
+    revoke.addEventListener('click', async () => {
+      if (!confirm(`Thu hồi khóa “${key.name}”? Thiết bị dùng khóa này sẽ mất quyền điều khiển ngay.`)) return;
+      try { await api('remote-keys/revoke', { id: key.id }); await refresh(); notify('Đã thu hồi khóa điều khiển.'); }
+      catch (error) { notify(error.message, true); }
+    });
+    row.append(revoke);
+    return row;
+  }));
+  if (!keys.length) $('#remote-keys').append(node('p', 'job-empty', 'Chưa có khóa điều khiển.'));
+}
+function render() { renderStats(); renderProfiles(); renderAccounts(); renderFamily(); renderJobs(); renderScheduler(); renderRemoteKeys(); }
+$('#remote-key-form').addEventListener('submit', async event => {
+  event.preventDefault();
+  try {
+    const { key } = await api('remote-keys/create', { name: $('#remote-key-name').value });
+    $('#remote-key-value').value = key; $('#remote-key-created').hidden = false; $('#remote-key-name').value = '';
+    await refresh();
+  } catch (error) { notify(error.message, true); }
+});
+$('#remote-key-copy').addEventListener('click', async () => {
+  try { await navigator.clipboard.writeText($('#remote-key-value').value); notify('Đã sao chép khóa.'); }
+  catch { $('#remote-key-value').select(); notify('Hãy chọn và sao chép khóa thủ công.'); }
+});
 
 $('#sync-all').addEventListener('click', () => queue({ kind: 'sync', launchProfiles: true }).catch(error => notify(error.message, true)));
 $('#discover-all').addEventListener('click', () => queue({ kind: 'discover' }).catch(error => notify(error.message, true)));

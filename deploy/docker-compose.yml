@@ -1,0 +1,33 @@
+# Caddy + Cloudflare Tunnel in front of Gmail Center.
+# Gmail Center itself runs on Windows (it must open Chrome profiles); these
+# containers only proxy https://<domain> to it via host.docker.internal.
+#
+#   cd deploy
+#   copy .env.example .env   (then fill in the values)
+#   docker compose up -d
+name: gmail-center-proxy
+
+services:
+  caddy:
+    image: caddy:2
+    restart: unless-stopped
+    environment:
+      CENTER_HOST: ${CENTER_HOST:?Set CENTER_HOST in deploy/.env}
+      PLANS_HOST: ${PLANS_HOST:?Set PLANS_HOST in deploy/.env}
+    volumes:
+      - ./Caddyfile.gmail-center:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+
+  cloudflared:
+    image: cloudflare/cloudflared:latest
+    restart: unless-stopped
+    command: tunnel --no-autoupdate run
+    environment:
+      TUNNEL_TOKEN: ${TUNNEL_TOKEN:?Set TUNNEL_TOKEN in deploy/.env}
+    depends_on:
+      - caddy
+
+volumes:
+  caddy_data:
+  caddy_config:

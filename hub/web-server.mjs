@@ -127,7 +127,7 @@ export async function createWebServer({ port = webPort, directory = path.join(ro
   await new Promise((resolve, reject) => { server.once('error', reject); server.listen(port, '127.0.0.1', resolve); });
   host = '127.0.0.1:' + server.address().port;
   origin = 'http://' + host;
-  try { management = await createManagement({ ...options, directory }); }
+  try { management = await createManagement({ centerPort, ...options, directory }); }
   catch (error) { await new Promise(resolve => server.close(resolve)); throw error; }
   return {
     server, origin, management,

@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="vi">
+<head><meta charset="utf-8"><title>Gmail Center · Điều khiển từ xa</title><link rel="stylesheet" href="style.css"></head>
+<body class="popup">
+  <header>GMAIL CENTER · FAMILY</header>
+  <p id="status" role="status">Đang kết nối…</p>
+  <main id="main" hidden>
+    <section>
+      <label for="owner">Chủ nhóm và profile</label>
+      <select id="owner"></select>
+      <p id="info"></p>
+      <label for="email">Email người nhận</label>
+      <input id="email" type="email" autocomplete="off" spellcheck="false" placeholder="member@example.com">
+      <button class="primary" id="invite">Mời thành viên</button>
+    </section>
+    <section><h2>Thành viên trong nhóm</h2><div id="members"></div></section>
+    <section><h2>Yêu cầu gần nhất</h2><div id="jobs"></div></section>
+  </main>
+  <div class="actions"><button id="refresh">Tải lại</button><button id="settings">Cài đặt</button></div>
+  <dialog id="confirm"><h2 id="title"></h2><p id="detail"></p><div class="actions"><button id="back">Hủy</button><button id="send" class="primary">Xác nhận</button></div></dialog>
+  <script type="module" src="popup.js"></script>
+</body>
+</html>

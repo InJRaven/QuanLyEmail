@@ -11,10 +11,24 @@ const positiveId = n => Number.isSafeInteger(n) && n > 0;
 const validTime = n => Number.isSafeInteger(n) && n >= 0 && Number.isFinite(new Date(n).getTime());
 const validBot = data => typeof data?.token === 'string' && TOKEN.test(data.token)
   && typeof data.username === 'string' && USERNAME.test(data.username);
+const EMAIL = /^[a-z0-9._%+-]{1,64}@[a-z0-9.-]{1,190}\.[a-z]{2,}$/;
+const ACTION_MS = 5 * 60_000;
+const HELP = 'Lệnh:\n/status — tình trạng gói và mốc ngày\n/family — chủ nhóm, chỗ trống, thành viên\n/kick email — gỡ thành viên ngay (có nút xác nhận)\n/invite email — mời thành viên (có nút xác nhận)\n\nĐổi cài đặt thông báo trong Gmail Center.';
+const kindLabel = kind => kind === 'remove' ? 'Gỡ' : 'Mời';
 const newLink = now => ({
   chatId: null, code: randomBytes(24).toString('base64url'), expires: now + LINK_MS,
-  reply: null, lastSent: null, sent: {},
+  reply: null, lastSent: null, sent: {}, tasks: [], pending: null, tracking: [],
 });
+
+function familyText(view) {
+  if (!view.owners.length) return 'Chưa có chủ nhóm Family nào đã đồng bộ.';
+  const text = view.owners.map(o => {
+    const slots = o.free === null ? 'chưa rõ chỗ' : `còn ${Math.max(0, o.free)} chỗ`;
+    const members = o.members.map(m => '  • ' + m.memberEmail).join('\n') || '  (chưa có thành viên đã xác minh)';
+    return `👥 ${o.email}${o.profile ? ' · ' + o.profile : ''} · ${slots}${o.issue ? ' · ' + o.issue : ''}\n${members}`;
+  }).join('\n\n');
+  return text.length > 3900 ? text.slice(0, 3900) + '\n…' : text;
+}
 
 class BotError extends Error {
   constructor(message, delay = 0) { super(message); this.delay = delay; }
@@ -35,10 +49,15 @@ export class TelegramService {
   #running = false;
   #timer;
   #stop = new AbortController();
+  #control;
+  #trackedAt = 0;
 
-  constructor({ directory, getFeed, fetchImpl = globalThis.fetch, now = () => new Date() }) {
+  // control: optional { state(), invite(input), removeNow(input), job(id) } for
+  // /family, /kick and /invite. Every action still passes the center's checks.
+  constructor({ directory, getFeed, control = null, fetchImpl = globalThis.fetch, now = () => new Date() }) {
     this.#file = path.join(directory, 'telegram-private.json');
     this.#getFeed = getFeed;
+    this.#control = control;
     this.#fetch = fetchImpl;
     this.#now = now;
   }
@@ -178,9 +197,10 @@ export class TelegramService {
     });
   }
 
-  async #send(text, changes = {}) {
+  async #send(text, changes = {}, buttons = null) {
     const c = this.#config;
-    await this.#request('sendMessage', { chat_id: c.chatId, text, link_preview_options: { is_disabled: true } });
+    await this.#request('sendMessage', { chat_id: c.chatId, text, link_preview_options: { is_disabled: true },
+      ...(buttons ? { reply_markup: { inline_keyboard: buttons } } : {}) });
     await this.#save({ ...c, ...changes, lastSent: +this.#now() });
   }
 
@@ -205,39 +225,139 @@ export class TelegramService {
     const c = this.#config;
     // After a week without updates, Telegram can choose a new random id.
     const offset = +this.#now() - c.updatedAt >= 7 * DAY ? 0 : c.offset;
-    const updates = await this.#request('getUpdates', { offset, timeout: 2, limit: 100, allowed_updates: ['message'] });
+    const updates = await this.#request('getUpdates', { offset, timeout: 2, limit: 100,
+      allowed_updates: this.#control ? ['message', 'callback_query'] : ['message'] });
     if (!Array.isArray(updates)) throw new BotError('Telegram trả về dữ liệu không hợp lệ.');
-    const next = { ...c, offset };
-    for (const { update_id: id, message: m } of updates) {
+    const next = { ...c, offset, tasks: [...(c.tasks || [])] };
+    for (const { update_id: id, message: m, callback_query: q } of updates) {
       if (!Number.isSafeInteger(id) || id < next.offset) continue;
       next.offset = id + 1;
       next.updatedAt = +this.#now();
+      if (q) {
+        // Button presses count only from the linked private chat.
+        if (this.#control && next.chatId && q.from?.id === next.chatId && q.message?.chat?.id === next.chatId
+          && typeof q.data === 'string' && q.data.length <= 64 && next.tasks.length < 5) next.tasks.push({ type: 'callback', id: String(q.id), data: q.data });
+        continue;
+      }
       if (m?.chat?.type !== 'private' || !positiveId(m.chat.id) || m.from?.id !== m.chat.id || m.from.is_bot
         || m.forward_origin || m.via_bot || typeof m.text !== 'string') continue;
-      const command = /^\/(start|status|help)(?:@(\w+))?(?:\s+([A-Za-z0-9_-]{32}))?$/i.exec(m.text.trim());
+      const command = /^\/(start|status|help|family|kick|invite)(?:@(\w+))?(?:\s+(\S{1,254}))?$/i.exec(m.text.trim());
       if (!command || command[2] && command[2].toLowerCase() !== c.username.toLowerCase()) continue;
       const verb = command[1].toLowerCase();
+      const argument = command[3];
       if (!next.chatId) {
-        if (verb !== 'start' || !command[3] || next.expires <= +this.#now()
-          || !timingSafeEqual(Buffer.from(command[3]), Buffer.from(next.code))) continue;
+        if (verb !== 'start' || !/^[A-Za-z0-9_-]{32}$/.test(argument || '') || next.expires <= +this.#now()
+          || !timingSafeEqual(Buffer.from(argument), Buffer.from(next.code))) continue;
         next.chatId = m.chat.id;
         next.code = null;
         next.expires = null;
         next.reply = { type: 'welcome', page: 0 };
-      } else if (m.chat.id === next.chatId && !command[3] && !next.reply) {
+      } else if (m.chat.id !== next.chatId) {
+        continue;
+      } else if (['family', 'kick', 'invite'].includes(verb)) {
+        if (next.tasks.length < 5) next.tasks.push({ type: 'command', verb, argument: argument || '' });
+      } else if (!argument && !next.reply) {
         // Coalesce repeated commands instead of allowing an unbounded queue.
         next.reply = { type: verb === 'help' ? 'help' : 'status', page: 0 };
       }
     }
     // Persist the binding and offset before confirming updates in another poll.
-    if (next.offset !== c.offset || next.reply !== c.reply) await this.#save(next);
+    if (next.offset !== c.offset || next.reply !== c.reply || next.tasks.length !== (c.tasks || []).length) await this.#save(next);
+  }
+
+  // One interactive command or button press per tick. Pending choices live in
+  // the private config with a single-use nonce and a 5-minute limit.
+  async #interact() {
+    const c = this.#config;
+    const [task, ...rest] = c.tasks || [];
+    if (!task || !c.chatId || (c.lastSent !== null && c.lastSent + 1000 > +this.#now())) return;
+    const done = { tasks: rest };
+    if (!this.#control) return this.#send('Lệnh điều khiển cần Gmail Center đang chạy cùng web.', done);
+    if (task.type === 'callback') {
+      await this.#request('answerCallbackQuery', { callback_query_id: task.id }).catch(() => {});
+      const [verb, nonce, index] = task.data.split(':');
+      const pending = c.pending;
+      if (!pending || !nonce || pending.nonce.length !== nonce.length || !timingSafeEqual(Buffer.from(pending.nonce), Buffer.from(nonce))) {
+        return this.#send('Nút này không còn hiệu lực. Gửi lại lệnh.', done);
+      }
+      if (pending.expires <= +this.#now()) return this.#send('Yêu cầu đã hết hạn sau 5 phút. Gửi lại lệnh.', { ...done, pending: null });
+      if (verb === 'x') return this.#send('Đã hủy.', { ...done, pending: null });
+      if (verb === 'p' && pending.step === 'pick' && pending.options[Number(index)]) {
+        return this.#confirm(pending.kind, pending.options[Number(index)], done);
+      }
+      if (verb !== 'c' || pending.step !== 'confirm') return this.#send('Nút này không còn hiệu lực. Gửi lại lệnh.', done);
+      // Consume the nonce before acting, so a failed reply cannot replay the action.
+      await this.#save({ ...c, ...done, pending: null });
+      let result;
+      try {
+        result = pending.kind === 'remove' ? await this.#control.removeNow(pending.payload) : await this.#control.invite(pending.payload);
+      } catch (error) {
+        return this.#send('Không gửi được yêu cầu: ' + (error?.message || 'lỗi không rõ'), { ...done, pending: null });
+      }
+      const tracking = [...(c.tracking || []), { jobId: result.jobId, kind: pending.kind, member: pending.member, owner: pending.owner }].slice(-5);
+      return this.#send(`Đã gửi yêu cầu ${kindLabel(pending.kind).toLowerCase()} ${pending.member}. Bot sẽ báo khi profile chủ nhóm xử lý xong.`,
+        { ...done, pending: null, tracking });
+    }
+    let view;
+    try { view = await this.#control.state(); }
+    catch { return this.#send('Gmail Center chưa chạy hoặc chưa sẵn sàng. Mở trung tâm trên máy chủ rồi thử lại.', done); }
+    if (task.verb === 'family') return this.#send(familyText(view), done);
+    const email = task.argument.toLowerCase();
+    if (!EMAIL.test(email)) return this.#send(`Cú pháp: /${task.verb} email@example.com`, done);
+    if (task.verb === 'kick') {
+      const found = view.owners.flatMap(o => o.members.filter(m => m.memberEmail === email).map(m => ({ o, m })));
+      if (!found.length) return this.#send('Không thấy email này trong nhóm Family nào đã đồng bộ.', done);
+      const ready = found.filter(({ m }) => m.canRemove);
+      if (!ready.length) return this.#send('Chưa gỡ được: ' + (found[0].o.issue || 'thành viên đang có yêu cầu khác hoặc cần đồng bộ lại Family.'), done);
+      const options = ready.map(({ o, m }) => ({ owner: o.email, member: email, payload: { id: m.id, memberEmail: m.memberEmail, managerEmail: m.managerEmail,
+        connectorId: m.connectorId, previousExpiresAt: m.previousExpiresAt, lastSeenAt: m.lastSeenAt, confirm: true } }));
+      return options.length === 1 ? this.#confirm('remove', options[0], done) : this.#pick('remove', options, done);
+    }
+    const owners = view.owners.filter(o => o.canInvite && !o.members.some(m => m.memberEmail === email));
+    if (!owners.length) return this.#send('Không có nhóm nào đang mời được (hết chỗ, profile offline hoặc cần đồng bộ lại).', done);
+    const options = owners.map(o => ({ owner: o.email, member: email, free: o.free, payload: { id: o.id, memberEmail: email, confirm: true } }));
+    return options.length === 1 ? this.#confirm('invite', options[0], done) : this.#pick('invite', options, done);
+  }
+
+  #pick(kind, options, done) {
+    const nonce = randomBytes(12).toString('base64url');
+    const pending = { nonce, kind, step: 'pick', options: options.slice(0, 8), expires: +this.#now() + ACTION_MS };
+    const buttons = pending.options.map((option, index) => [{ text: option.owner + (option.free ? ` (còn ${option.free})` : ''), callback_data: `p:${nonce}:${index}` }]);
+    return this.#send(`${kindLabel(kind)} ${options[0].member}: chọn nhóm của chủ nhóm nào?`, { ...done, pending }, [...buttons, [{ text: 'Hủy', callback_data: 'x:' + nonce }]]);
+  }
+
+  #confirm(kind, option, done) {
+    const nonce = randomBytes(12).toString('base64url');
+    const pending = { nonce, kind, step: 'confirm', member: option.member, owner: option.owner, payload: option.payload, expires: +this.#now() + ACTION_MS };
+    const text = kind === 'remove'
+      ? `Gỡ ${option.member} khỏi nhóm của ${option.owner}? Thành viên mất quyền lợi chia sẻ của nhóm.`
+      : `Mời ${option.member} vào nhóm của ${option.owner}? Người nhận vẫn phải tự chấp nhận.`;
+    return this.#send(text + '\nNút có hiệu lực 5 phút.', { ...done, pending },
+      [[{ text: kind === 'remove' ? 'Xác nhận gỡ' : 'Xác nhận mời', callback_data: 'c:' + nonce }, { text: 'Hủy', callback_data: 'x:' + nonce }]]);
+  }
+
+  // Report each tracked job once it finishes. Checked at most every 10 seconds.
+  async #track() {
+    const c = this.#config;
+    if (!this.#control || !c.chatId || !c.tracking?.length || this.#trackedAt + 10_000 > +this.#now()
+      || (c.lastSent !== null && c.lastSent + 1000 > +this.#now())) return;
+    this.#trackedAt = +this.#now();
+    for (const item of c.tracking) {
+      let job;
+      try { job = await this.#control.job(item.jobId); } catch { return; }
+      const left = c.tracking.filter(other => other !== item);
+      if (!job) return this.#save({ ...c, tracking: left });
+      if (!job.finished) continue;
+      const success = job.status === 'done';
+      return this.#send(`${success ? '✅' : '⚠️'} ${kindLabel(item.kind)} ${item.member} (${item.owner}): ${job.message || job.status}`, { tracking: left });
+    }
   }
 
   async #deliver() {
     const c = this.#config;
     if (!c.chatId || (c.lastSent !== null && c.lastSent + 1000 > +this.#now())) return;
     if (c.reply?.type === 'help') {
-      return this.#send('Gửi /status để xem tình trạng gói và các mốc ngày. Đổi cài đặt thông báo trong Gmail Center.', { reply: null });
+      return this.#send(this.#control ? HELP : 'Gửi /status để xem tình trạng gói và các mốc ngày. Đổi cài đặt thông báo trong Gmail Center.', { reply: null });
     }
     const { summary, notifications } = await this.#getFeed(this.#now());
     if (c.reply) {
@@ -266,7 +386,9 @@ export class TelegramService {
       if (!this.#canPoll() || this.#retryAt > +this.#now()) return;
       try {
         await this.#readCommands();
+        await this.#interact();
         await this.#deliver();
+        await this.#track();
         this.#reset();
       } catch (error) {
         if (!this.#stop.signal.aborted) this.#backoff(error);

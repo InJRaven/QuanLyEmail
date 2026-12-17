@@ -3,6 +3,7 @@ import { createFamilySource } from './family-source.mjs';
 import { SubscriptionStore, exportSubscriptionsCsv } from './subscription-store.mjs';
 import { SubscriptionAlerts } from './subscription-alerts.mjs';
 import { TelegramService } from './telegram.mjs';
+import { createHubClient } from './hub-client.mjs';
 
 // The management API depends only on a read adapter and a writable
 // subscription repository. Neither endpoint can send a job to a profile.
@@ -10,6 +11,7 @@ export async function createManagement({
   directory, importDirectory = path.join(directory, 'management'), privateDirectory = path.join(directory, 'private'),
   family = createFamilySource(directory), repository = new SubscriptionStore(importDirectory),
   fetchImpl, now = () => new Date(), runBot = true,
+  centerPort = null, control = centerPort ? createHubClient({ port: centerPort }) : null,
 }) {
   await repository.initialize();
   const alerts = await new SubscriptionAlerts(privateDirectory).initialize();
@@ -18,7 +20,7 @@ export async function createManagement({
     return { hubStatus, records: [...records, ...own] };
   }
   const telegram = new TelegramService({
-    directory: privateDirectory, fetchImpl, now,
+    directory: privateDirectory, fetchImpl, now, control,
     getFeed: async at => {
       const source = await family(at, { telegram: true });
       const feed = await alerts.feed(dataset(source), at);
