@@ -495,4 +495,8 @@ body[data-workspace="jobs"] .job-list { max-height: none; }
 .remote-key-list { display: grid; gap: 8px; padding: 14px 24px 22px; }
 .remote-key-row { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 10px 12px; border: 1px solid var(--border-subtle); border-radius: 10px; }
 .remote-key-row strong { flex: 0 1 auto; }
-.remote-key-meta { flex: 1 1 200px; color: var(--text-muted); font-size: 12px; }
+.remote-key-meta { flex: 1 1 200px; color: var(--text-muted); font-size: 12px; }.remote-access-form { display: grid; grid-template-columns: minmax(140px, auto) 1fr; gap: 8px 12px; align-items: center; margin-bottom: 16px; padding-bottom: 16px; border-bottom: 1px solid var(--border, #3a3340); }
+.remote-access-form .remote-access-title, .remote-access-form #remote-access-state { grid-column: 1 / -1; margin: 0; }
+.remote-access-form button { grid-column: 2; justify-self: start; }
+@media (max-width: 640px) { .remote-access-form { grid-template-columns: 1fr; } .remote-access-form button { grid-column: 1; } }
+.remote-access-actions { grid-column: 2; display: flex; gap: 8px; } @media (max-width: 640px) { .remote-access-actions { grid-column: 1; } }

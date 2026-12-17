@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { normalizeEmail, cleanText, familyData, pageKind, isVerifiedFamilyRoster } from '../extension/lib/domain.js';
-import { observeFamily } from './family.mjs';
+import { observeFamily, canLaunch, LAUNCH_REQUEST_MS } from './family.mjs';
 
 const live = job => ['queued', 'running'].includes(job.status);
 export function expireRequests(state, restart = false, now = Date.now()) {
@@ -44,13 +44,17 @@ export function queueInvite(store, input, onlineMs) {
   if (raw.length > 254 || raw !== memberEmail || /\*|\.\.|^\.|\.@/.test(raw)) throw new Error('Email người nhận không hợp lệ.');
   expireRequests(store.state);
   const { owner, connector } = validate(store, input.id, memberEmail);
-  if (!(Date.now() - Date.parse(connector.lastSeenAt) < onlineMs)) throw new Error('Hãy mở profile của chủ nhóm trước khi mời.');
+  // A closed profile is opened by the center, like a due scheduled removal.
+  const launch = !(Date.now() - Date.parse(connector.lastSeenAt) < onlineMs);
+  if (launch && !canLaunch(connector)) throw new Error('Hãy mở profile của chủ nhóm trước khi mời.');
   if (store.state.jobs.some(j => live(j) && j.connectorId === connector.id) || store.state.executionSlots.some(s => s.connectorId === connector.id)) throw new Error('Profile đang bận. Chờ xử lý xong rồi thử lại.');
   const at = new Date().toISOString();
   const job = { id: randomUUID(), kind: 'invite-member', status: 'queued', accountId: owner.id, connectorId: connector.id,
-    email: owner.email, memberEmail, createdAt: at, updatedAt: at, requestUntil: new Date(Date.now() + 300000).toISOString(),
-    completed: 0, total: 1, message: 'Chờ profile kiểm tra lại nhóm trước khi mời.' };
+    email: owner.email, memberEmail, createdAt: at, updatedAt: at, requestUntil: new Date(Date.now() + (launch ? LAUNCH_REQUEST_MS : 300000)).toISOString(),
+    completed: 0, total: 1, batchSync: launch,
+    message: launch ? 'Đang mở profile chủ nhóm trên máy chủ để kiểm tra nhóm trước khi mời.' : 'Chờ profile kiểm tra lại nhóm trước khi mời.' };
   store.state.jobs.push(job);
+  if (launch) store.launchRequests.add(job.id);
   return { jobId: job.id };
 }
 

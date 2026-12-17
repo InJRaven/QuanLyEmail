@@ -1,3 +1,5 @@
+import { canLaunch } from './family.mjs';
+
 // Shared view for remote controllers (extension, Telegram). Same rules as the
 // phone page in mobile/bridge.mjs: an action is offered only when the center
 // would accept it, and the center still re-validates every request.
@@ -19,11 +21,15 @@ export function remoteView(s) {
     const c = s.connectors.find(c => c.id === a.connectorId);
     const { count, pendingCount } = a.family;
     const free = Number.isInteger(count) && Number.isInteger(pendingCount) ? 6 - count - pendingCount : null;
-    const issue = !c?.online ? 'Cần mở profile trên PC' : !c.health?.ready ? 'Cần cấp quyền Google'
+    // A closed profile is fine when the center can open it (same rule as canLaunch in family.mjs).
+    const reachable = Boolean(c?.online || canLaunch(c));
+    const issue = !reachable ? 'Cần mở profile trên PC' : !c.health?.ready ? 'Cần cấp quyền Google'
       : s.scheduler.paused ? 'Đang tạm dừng' : !a.family.roster?.complete || a.errors?.family ? 'Cần đồng bộ lại Family' : '';
     return {
-      id: a.id, email: a.email, profile: c?.name || '', free, issue,
-      canInvite: Boolean(c?.health?.familyInvites && free > 0 && !issue),
+      id: a.id, email: a.email, profile: c?.name || '', free, issue, online: Boolean(c?.online),
+      // Offer the action unless it surely fails; the center's own checks
+      // (queueInvite) then reply with the exact reason when it cannot invite.
+      canInvite: Boolean(reachable && c.health?.familyInvites && !s.scheduler.paused && free !== 0 && !(free < 0)),
       members: s.familyMemberships.filter(m => !m.leftAt && m.managerEmail === a.email && m.connectorId === a.connectorId)
         .map(m => ({ id: m.id, memberEmail: m.memberEmail, managerEmail: m.managerEmail, connectorId: m.connectorId, lastSeenAt: m.lastSeenAt,
           previousExpiresAt: m.expiresAt, canRemove: Boolean(m.canSchedule && !m.jobId && !issue && s.capabilities.removeNow) })),

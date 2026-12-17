@@ -10,6 +10,8 @@ import { authorizeRemoval, dueMemberships, finishRemoval, observeFamily, publicM
 
 const digest = value => createHash('sha256').update(String(value)).digest('hex');
 const iso = () => new Date().toISOString();
+// First 3 characters and a fixed run of stars, so even the length stays hidden.
+export const masked = value => value ? String(value).slice(0, 3) + '*'.repeat(12) : '';
 export const ONLINE_MS = 90000;
 export const BATCH_CONCURRENCY = 2;
 
@@ -23,7 +25,7 @@ export class HubStore {
     // deadline also permits launching its paired profile when the job is due.
     this.launchRequests = new Set();
     this.profileLaunches = [];
-    this.state = { version: 2, connectors: [], accounts: [], familyMemberships: [], jobs: [], removedProfiles: [], executionSlots: [], schedulerPaused: false, remoteKeys: [] };
+    this.state = { version: 2, connectors: [], accounts: [], familyMemberships: [], jobs: [], removedProfiles: [], executionSlots: [], schedulerPaused: false, remoteKeys: [], remoteAccess: null };
   }
 
   // Compatibility for older local presentation/tests; new scheduling always
@@ -45,6 +47,8 @@ export class HubStore {
       parsed.schedulerPaused = parsed.schedulerPaused === true;
       if (parsed.remoteKeys !== undefined && !Array.isArray(parsed.remoteKeys)) throw new Error('Danh sách khóa điều khiển không hợp lệ.');
       parsed.remoteKeys ||= [];
+      if (parsed.remoteAccess !== undefined && parsed.remoteAccess !== null && typeof parsed.remoteAccess !== 'object') throw new Error('Cấu hình điều khiển từ xa không hợp lệ.');
+      parsed.remoteAccess ||= null;
       // Remove retired RAM settings and unblock old RAM-only waits without
       // changing account data, job results, pause state or cleanup holds.
       delete parsed.memoryPolicy;
@@ -130,7 +134,36 @@ export class HubStore {
       if (this.state.remoteKeys.length >= 20) throw new Error('Đã có 20 khóa. Thu hồi khóa không dùng trước.');
       const record = { id: randomUUID(), name, hash: digest(secret), createdAt: iso(), lastUsedAt: null };
       this.state.remoteKeys.push(record);
-      return { id: record.id, name, key: secret };
+      // One code to paste into the remote extension: center address, key and
+      // the Cloudflare Access service token saved once on this machine.
+      const access = this.state.remoteAccess;
+      const connection = access?.center ? 'gcc1_' + Buffer.from(JSON.stringify({
+        center: access.center, key: secret, cfId: access.cfId || '', cfSecret: access.cfSecret || '' })).toString('base64url') : null;
+      return { id: record.id, name, key: secret, connection };
+    });
+  }
+
+  // Remote access settings used to build connection codes. The Cloudflare
+  // secret stays in hub-state.json on this machine and is never listed back.
+  async saveRemoteAccess(input = {}) {
+    let center;
+    try { center = new URL(String(input.center || '').trim()); } catch { throw new Error('Địa chỉ trung tâm không hợp lệ.'); }
+    if (!(center.protocol === 'https:' || center.protocol === 'http:' && center.hostname === '127.0.0.1') || center.username || center.password) {
+      throw new Error('Dùng địa chỉ https:// của trung tâm.');
+    }
+    const token = value => { const text = String(value || '').trim(); if (text.length > 200 || /\s/.test(text)) throw new Error('Client ID hoặc Secret không hợp lệ.'); return text; };
+    const typedId = token(input.cfId);
+    const typedSecret = token(input.cfSecret);
+    return this.write(() => {
+      const previous = this.state.remoteAccess;
+      // The dashboard never receives the saved values, so empty fields keep
+      // them; clearToken removes the service token on purpose.
+      const cfId = input.clearToken === true ? '' : typedId || previous?.cfId || '';
+      const cfSecret = input.clearToken === true ? '' : typedSecret || (cfId === previous?.cfId ? previous.cfSecret : '');
+      if (cfId && !cfSecret) throw new Error('Nhập Client Secret đi kèm Client ID.');
+      if (!cfId && cfSecret) throw new Error('Nhập Client ID đi kèm Client Secret.');
+      this.state.remoteAccess = { center: center.origin, cfId, cfSecret, updatedAt: iso() };
+      return { saved: true };
     });
   }
 
@@ -246,6 +279,9 @@ export class HubStore {
       removedAccounts: this.state.accounts.filter(account => account.removedAt && !removedConnectorIds.has(account.connectorId))
         .map(({ id, email, connectorId, removedAt }) => ({ id, email, connectorId, removedAt })),
       remoteKeys: this.state.remoteKeys.map(({ hash, ...key }) => ({ ...key })),
+      // Only a masked preview leaves this process; the page never holds the real token.
+      remoteAccess: this.state.remoteAccess ? { center: this.state.remoteAccess.center, cfIdPreview: masked(this.state.remoteAccess.cfId),
+        cfSecretPreview: masked(this.state.remoteAccess.cfSecret) } : null,
     };
   }
 

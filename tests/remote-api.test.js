@@ -111,3 +111,75 @@ test('hub client used by Telegram reads the view and queues removal through the 
   await assert.rejects(client.removeNow(removeInput(target)), /đồng bộ|profile|xác nhận/i);
   assert.equal(await createHubClient({ port: 1 }).state().catch(() => 'down'), 'down');
 });
+
+test('invite and remove-now for a closed profile queue a center launch, then the profile claims them', async t => {
+  const { store, connector } = await setup(t);
+  // A rejected write restores a fresh state object, so always look the record up again.
+  const record = () => store.state.connectors.find(item => item.id === connector.id);
+  const closeProfile = () => { record().lastSeenAt = new Date(Date.now() - 10 * 60_000).toISOString(); };
+  // Without a known browser profile the center cannot open it: same error as before.
+  closeProfile();
+  const view = () => remoteView(store.publicState());
+  await assert.rejects(store.inviteMember({ id: view().owners[0].id, memberEmail: 'new@example.org', confirm: true }), /mở profile/);
+  assert.equal(view().owners[0].canInvite, false);
+
+  record().inventoryId = 'profile-work';
+  assert.equal(view().owners[0].online, false);
+  assert.equal(view().owners[0].canInvite, true);
+  const { jobId } = await store.inviteMember({ id: view().owners[0].id, memberEmail: 'new@example.org', confirm: true });
+  const job = store.state.jobs.find(item => item.id === jobId);
+  assert.equal(job.batchSync, true);
+  assert.ok(store.launchRequests.has(jobId));
+  assert.ok(Date.parse(job.requestUntil) - Date.now() > 7 * 60_000);
+  const launch = await store.prepareProfileLaunch();
+  assert.equal(launch.jobId, jobId);
+  assert.equal(launch.needsLaunch, true);
+  const claimed = await store.poll(connector.id, connector.secret, { health });
+  assert.equal(claimed.job.id, jobId);
+  assert.equal(claimed.job.claimed, true);
+  assert.match(claimed.job.launchToken, /^[a-f0-9]{48}$/);
+  await store.cancelJob(jobId);
+  await assert.rejects(store.releaseExecution(connector.id, connector.secret, { jobId, cleaned: true }), /dọn cửa sổ/);
+  await store.releaseExecution(connector.id, connector.secret, { jobId, cleaned: true, windowCleanup: 'closed-owned-window' });
+
+  closeProfile();
+  const target = view().owners[0].members.find(row => row.memberEmail === member);
+  assert.equal(target.canRemove, true);
+  const removal = await store.removeNow(removeInput(target));
+  const removeJob = store.state.jobs.find(item => item.id === removal.jobId);
+  assert.equal(removeJob.batchSync, true);
+  assert.equal(removeJob.immediate, true);
+  assert.ok(store.launchRequests.has(removal.jobId));
+  assert.equal((await store.prepareProfileLaunch()).jobId, removal.jobId);
+});
+
+test('an online profile still takes invite and remove-now directly without a launch', async t => {
+  const { store } = await setup(t);
+  store.state.connectors[0].inventoryId = 'profile-work';
+  const owners = remoteView(store.publicState()).owners;
+  const { jobId } = await store.inviteMember({ id: owners[0].id, memberEmail: 'new@example.org', confirm: true });
+  assert.equal(store.state.jobs.find(item => item.id === jobId).batchSync, false);
+  assert.equal(store.launchRequests.has(jobId), false);
+});
+
+test('a saved center address and service token are packed into one connection code, never listed back', async t => {
+  const { store, call } = await setup(t);
+  assert.equal((await store.createRemoteKey({ name: 'Bare' })).connection, null);
+  await assert.rejects(store.saveRemoteAccess({ center: 'http://family.example.com' }), /https/);
+  await assert.rejects(store.saveRemoteAccess({ center: 'https://family.example.com', cfId: 'id.access' }), /Secret/);
+  await store.saveRemoteAccess({ center: 'https://family.example.com/some/path', cfId: 'id.access', cfSecret: 'top-secret' });
+  // Empty token fields keep the saved values; the page only ever sees a masked preview.
+  await store.saveRemoteAccess({ center: 'https://family.example.com', cfId: '', cfSecret: '' });
+  const listed = store.publicState().remoteAccess;
+  assert.deepEqual(listed, { center: 'https://family.example.com', cfIdPreview: 'id.************', cfSecretPreview: 'top************' });
+  assert.ok(!JSON.stringify(store.publicState()).includes('top-secret'));
+  assert.ok(!JSON.stringify(store.publicState()).includes('id.access'));
+  const { connection, key } = await store.createRemoteKey({ name: 'Laptop' });
+  assert.match(connection, /^gcc1_[A-Za-z0-9_-]+$/);
+  const decoded = JSON.parse(Buffer.from(connection.slice(5), 'base64url').toString());
+  assert.deepEqual(decoded, { center: 'https://family.example.com', key, cfId: 'id.access', cfSecret: 'top-secret' });
+  assert.equal((await call('/remote/state', { key: decoded.key })).status, 200);
+  await store.saveRemoteAccess({ center: 'https://family.example.com', clearToken: true });
+  assert.equal(store.publicState().remoteAccess.cfIdPreview, '');
+  await assert.rejects(store.saveRemoteAccess({ center: 'https://family.example.com', cfSecret: 'only-secret' }), /Client ID/);
+});

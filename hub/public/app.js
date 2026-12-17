@@ -726,7 +726,8 @@ function issueFor(account, removing = false) {
   const issues = [];
   if (!removing && !slots(family)) issues.push(capacity(family) + ' (đã tính lời mời chờ).');
   if (!hubConnected || !state.capabilities?.familyInvites) issues.push('Khởi động lại trung tâm 2.8.0.');
-  if (!connector?.online) issues.push('Mở profile chủ nhóm.');
+  // The center opens a closed profile itself when it can clean up the window afterwards.
+  if (!connector?.online && !(connector?.inventoryId && health?.managedBatchWindows && health.executionProtocol === 1)) issues.push('Mở profile chủ nhóm.');
   if (!(removing ? health?.familySchedules : health?.familyInvites) || health.executionProtocol !== 1) issues.push('Tải lại tiện ích 2.8.0 trong profile này.');
   else if (!health.ready) issues.push('Cấp quyền đồng bộ Google cho tiện ích.');
   if (account.session !== 'verified' || account.unavailable || account.errors?.family || !family.checkedAt || family.provenance !== 'page-auto'
@@ -1156,6 +1157,7 @@ function renderJobs() {
   $('#jobs').replaceChildren(...groups);
   if (!groups.length) $('#jobs').append(node('p', 'job-empty', 'Chưa có lệnh đồng bộ.'));
 }
+let createdSecret = '';
 function renderRemoteKeys() {
   const keys = state.remoteKeys || [];
   const when = value => value ? new Date(value).toLocaleString('vi-VN') : 'chưa dùng';
@@ -1173,19 +1175,50 @@ function renderRemoteKeys() {
     return row;
   }));
   if (!keys.length) $('#remote-keys').append(node('p', 'job-empty', 'Chưa có khóa điều khiển.'));
+  const access = state.remoteAccess;
+  // Keep what the user is typing; fill only an untouched form.
+  if (document.activeElement?.closest('#remote-access-form')) return;
+  $('#remote-access-center').value = access?.center || (location.hostname === '127.0.0.1' ? '' : location.origin);
+  // The center sends only masked previews; inputs stay empty and empty keeps the saved value.
+  $('#remote-access-cf-id').value = $('#remote-access-cf-secret').value = '';
+  $('#remote-access-cf-id').placeholder = access?.cfIdPreview ? access.cfIdPreview + ' (đã lưu, để trống để giữ)' : '';
+  $('#remote-access-cf-secret').placeholder = access?.cfSecretPreview ? access.cfSecretPreview + ' (đã lưu, để trống để giữ)' : '';
+  $('#remote-access-clear').hidden = !access?.cfIdPreview;
+  $('#remote-access-state').textContent = !access ? 'Chưa lưu. Khóa tạo ra lúc này chỉ có khóa, phải nhập địa chỉ và token bằng tay.'
+    : access.cfIdPreview ? 'Đã lưu địa chỉ và Service Token.' : 'Đã lưu địa chỉ. Chưa có Service Token.';
 }
+$('#remote-access-clear').addEventListener('click', async () => {
+  if (!confirm('Xóa Service Token đã lưu? Mã kết nối tạo sau đó sẽ không kèm token.')) return;
+  try { await api('remote-access/save', { center: $('#remote-access-center').value, clearToken: true }); await refresh(); notify('Đã xóa Service Token.'); }
+  catch (error) { notify(error.message, true); }
+});
+$('#remote-access-form').addEventListener('submit', async event => {
+  event.preventDefault();
+  try {
+    await api('remote-access/save', { center: $('#remote-access-center').value, cfId: $('#remote-access-cf-id').value, cfSecret: $('#remote-access-cf-secret').value });
+    document.activeElement?.blur();
+    await refresh();
+    notify('Đã lưu cấu hình điều khiển từ xa.');
+  } catch (error) { notify(error.message, true); }
+});
 function render() { renderStats(); renderProfiles(); renderAccounts(); renderFamily(); renderJobs(); renderScheduler(); renderRemoteKeys(); }
 $('#remote-key-form').addEventListener('submit', async event => {
   event.preventDefault();
   try {
-    const { key } = await api('remote-keys/create', { name: $('#remote-key-name').value });
-    $('#remote-key-value').value = key; $('#remote-key-created').hidden = false; $('#remote-key-name').value = '';
+    const { key, connection } = await api('remote-keys/create', { name: $('#remote-key-name').value });
+    // Keep the real code only in memory for the copy button; the page shows a masked preview.
+    createdSecret = connection || key;
+    $('#remote-key-value').value = createdSecret.slice(0, 3) + '*'.repeat(12);
+    $('#remote-key-hint').textContent = connection ? 'Dán mã kết nối này vào trang Cài đặt của extension điều khiển. Mã chỉ hiện một lần.'
+      : 'Chưa lưu cấu hình ở trên, nên đây chỉ là khóa. Extension sẽ cần nhập thêm địa chỉ và Service Token.';
+    $('#remote-key-created').hidden = false; $('#remote-key-name').value = '';
     await refresh();
   } catch (error) { notify(error.message, true); }
 });
 $('#remote-key-copy').addEventListener('click', async () => {
-  try { await navigator.clipboard.writeText($('#remote-key-value').value); notify('Đã sao chép khóa.'); }
-  catch { $('#remote-key-value').select(); notify('Hãy chọn và sao chép khóa thủ công.'); }
+  if (!createdSecret) return notify('Mã chỉ sao chép được ngay sau khi tạo. Tạo khóa mới nếu cần.', true);
+  try { await navigator.clipboard.writeText(createdSecret); notify('Đã sao chép mã kết nối.'); }
+  catch { notify('Trình duyệt chặn sao chép. Hãy mở dashboard qua https:// hoặc 127.0.0.1 rồi tạo khóa mới.', true); }
 });
 
 $('#sync-all').addEventListener('click', () => queue({ kind: 'sync', launchProfiles: true }).catch(error => notify(error.message, true)));

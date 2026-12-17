@@ -163,6 +163,7 @@ export async function createHub({ port = 47831, directory = path.join(root, 'dat
         if (url.pathname === '/api/pairing') return json(200, store.createPairing(input, inventory));
         if (url.pathname === '/api/remote-keys/create') return json(200, await store.createRemoteKey(input));
         if (url.pathname === '/api/remote-keys/revoke') return json(200, await store.revokeRemoteKey(input.id));
+      if (url.pathname === '/api/remote-access/save') return json(200, await store.saveRemoteAccess(input));
         if (url.pathname === '/api/family/plan-date') return json(200, await store.setOwnerPlanDate(input));
         if (url.pathname === '/api/family/invite') {
           const result = await store.inviteMember(input);

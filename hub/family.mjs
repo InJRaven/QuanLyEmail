@@ -144,6 +144,14 @@ export function dueMemberships(state, now) {
   return due;
 }
 
+// Requests that start a closed profile get extra time for the browser to open.
+export const LAUNCH_REQUEST_MS = 8 * 60_000;
+// The center can open a closed profile only when it knows which browser
+// profile it is and the connector can clean up the window it opened.
+export function canLaunch(connector) {
+  return Boolean(connector?.inventoryId && connector.health?.managedBatchWindows && connector.health?.executionProtocol === 1);
+}
+
 export function removeNow(store, input, onlineMs) {
   const state = store.state;
   const row = state.familyMemberships.find(item => item.id === input.id);
@@ -151,7 +159,9 @@ export function removeNow(store, input, onlineMs) {
     || input.connectorId !== row.connectorId || input.previousExpiresAt !== row.expiresAt || input.lastSeenAt !== row.lastSeenAt
     || row.jobId || !eligible(state, row) || state.schedulerPaused) throw new Error('Không thể xác nhận thành viên. Đồng bộ lại và kiểm tra lịch trước khi gỡ.');
   const connector = state.connectors.find(c => c.id === row.connectorId);
-  if (!(Date.now() - Date.parse(connector.lastSeenAt) < onlineMs) || connector.health.executionProtocol !== 1
+  // A closed profile is opened by the center, like a due scheduled removal.
+  const launch = !(Date.now() - Date.parse(connector.lastSeenAt) < onlineMs);
+  if ((launch && !canLaunch(connector)) || connector.health.executionProtocol !== 1
     || state.executionSlots.some(slot => slot.connectorId === row.connectorId)
     || state.jobs.some(j => ['queued','running'].includes(j.status) && (j.connectorId === row.connectorId || j.email === row.managerEmail))) {
     throw new Error('Mở profile chủ nhóm và chờ hoàn tất các lệnh đang chạy.');
@@ -162,12 +172,14 @@ export function removeNow(store, input, onlineMs) {
     throw new Error('Cần đồng bộ lại để xác minh kết quả yêu cầu trước.');
   }
   const job = { id: randomUUID(), kind: 'remove-member', immediate: true, previousStatus: row.status, status: 'queued', connectorId: row.connectorId,
-    membershipId: row.id, memberEmail: row.memberEmail, email: row.managerEmail, expiresAt: at, requestUntil: new Date(now + 300000).toISOString(),
-    createdAt: at, updatedAt: at, completed: 0, total: 0, batchSync: false, message: 'Đã yêu cầu gỡ ngay. Chờ đối chiếu lại thành viên trên Google.' };
+    membershipId: row.id, memberEmail: row.memberEmail, email: row.managerEmail, expiresAt: at, requestUntil: new Date(now + (launch ? LAUNCH_REQUEST_MS : 300000)).toISOString(),
+    createdAt: at, updatedAt: at, completed: 0, total: 0, batchSync: launch,
+    message: launch ? 'Đã yêu cầu gỡ ngay. Đang mở profile chủ nhóm trên máy chủ để đối chiếu thành viên.' : 'Đã yêu cầu gỡ ngay. Chờ đối chiếu lại thành viên trên Google.' };
   state.jobs.push(job);
   row.status = 'queued';
   row.jobId = job.id;
   record(row, 'remove-now', job.message, at);
+  if (launch) store.launchRequests.add(job.id);
   return { jobId: job.id };
 }
 
